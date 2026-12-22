@@ -102,12 +102,13 @@ float3 Emboss(float3 at, float3 n, float h)
 // ---- Light ----
 
 // Light from the sky above and off the grass below.
-static const half3 SKY_LIGHT = half3(0.66, 0.86, 1.08) * 1.62, GRASS_LIGHT = half3(0.56, 0.74, 0.42) * 1.6;
+static const half3 SKY_LIGHT = half3(0.74, 0.88, 1.02) * 1.66, GRASS_LIGHT = half3(0.56, 0.74, 0.42) * 1.6;
 
 struct Look
 {
     half3 colour;
-    float3 normal, at;
+    // Which way it faces with and without the fine grain, and where it is.
+    float3 normal, plain, at;
     // Whether it takes shadows, how much it shines, and how much sun comes through from behind, each from 0 to 1.
     half receive, gloss, leafy;
 };
@@ -124,7 +125,7 @@ half3 Cartoon(Look s)
     Light sun = GetMainLight(TransformWorldToShadowCoord(s.at), s.at, half4(1, 1, 1, 1));
     half cloud = CloudLight(s.at), open = lerp(1.0, sun.shadowAttenuation, s.receive) * cloud;
     float3 eye = normalize(_WorldSpaceCameraPos - s.at);
-    half facing = dot(s.normal, sun.direction), across = saturate(dot(s.normal, eye));
+    half facing = dot(s.normal, sun.direction), across = saturate(dot(s.plain, eye));
     half3 light = sun.color * (Band(facing) * open) + lerp(GRASS_LIGHT, SKY_LIGHT, s.normal.y * 0.5 + 0.5);
     // Colour warms up where the light turns into shade.
     half turn = smoothstep(-0.25, 0.0, facing) * (1.0 - smoothstep(0.05, 0.35, facing)) * open;
@@ -141,10 +142,11 @@ half3 Cartoon(Look s)
     lit += s.colour * s.colour * sun.color * (behind * 0.55);
     // A soft edge of sky light, then a clean highlight and the sky mirrored in anything shiny.
     half edge = pow(1.0 - across, 4.0) * (1.0 - smoothstep(50.0, 160.0, distance(s.at, _WorldSpaceCameraPos)));
-    lit += SKY_LIGHT * (edge * 0.12 * saturate(s.normal.y * 0.5 + 0.6));
+    lit += SKY_LIGHT * (edge * 0.12 * saturate(s.plain.y * 0.5 + 0.6));
     if (s.gloss > 0.01)
     {
-        float3 mirror = reflect(-eye, s.normal);
+        // The paint is smoother than the brush strokes under it.
+        float3 mirror = reflect(-eye, normalize(s.plain * 2.0 + s.normal));
         half shine = smoothstep(0.955, 0.975, dot(mirror, sun.direction)) * open;
         lit = lerp(lit, SkyAt(normalize(mirror + float3(0, 0.05, 0))), (0.05 + 0.6 * edge) * s.gloss * saturate(mirror.y + 0.6));
         lit += sun.color * (shine * 0.5 * s.gloss);

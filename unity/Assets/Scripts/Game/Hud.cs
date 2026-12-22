@@ -280,6 +280,15 @@ namespace SplitRush
             }
         }
 
+        /// <summary>Whether a window lies over the menu or the pause sheet.</summary>
+        public bool Covered => help.gameObject.activeSelf || graphics.gameObject.activeSelf;
+
+        public void Uncover()
+        {
+            help.gameObject.SetActive(false);
+            graphics.gameObject.SetActive(false);
+        }
+
         /// <summary>A new race: clears whatever was left from the last one.</summary>
         public void Clear()
         {

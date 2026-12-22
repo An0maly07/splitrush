@@ -121,12 +121,17 @@ namespace SplitRush
         private void Keys()
         {
             if (Controls.Pressed(KeyCode.M)) sounds.Mute(!sounds.Muted);
-            if (Controls.Pressed(KeyCode.P, KeyCode.Escape, KeyCode.JoystickButton9))
+            if (hud.Covered)
+            {
+                if (Controls.Pressed(KeyCode.P, KeyCode.Escape, KeyCode.JoystickButton9))
             {
                 if (Screen == Screens.Race && Mine.Finished == 0) Pause(true);
                 else if (Screen == Screens.Paused) Pause(false);
             }
             if (Controls.Pressed(KeyCode.R) && Screen == Screens.Race && Race.Time > 0) Race.Respawn(Mine);
+            if (Controls.Pressed(KeyCode.Return, KeyCode.Escape, KeyCode.JoystickButton0, KeyCode.JoystickButton9)) hud.Uncover();
+                return;
+            }
             if (Controls.Pressed(KeyCode.Return, KeyCode.JoystickButton0) && (Screen == Screens.Menu || Screen == Screens.Results)) Begin(false);
         }
 

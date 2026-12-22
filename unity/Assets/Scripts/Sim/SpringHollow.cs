@@ -115,28 +115,6 @@ namespace SplitRush.Sim
             new Mark(5209, 6),
         },
             BoxRows = new double[] { 339, 956, 1466, 1966, 2596, 3256, 3826, 4391, 4979 },
-            Coins = new[]
-        {
-            new CoinRow(70, -7, 7, 7),
-            new CoinRow(250, 0, 0, 5),
-            new CoinRow(546, 9, 9, 8),
-            new CoinRow(757, 0, 0, 10),
-            new CoinRow(1126, -5, -10, 7),
-            new CoinRow(1246, 9, 9, 6),
-            new CoinRow(1566, -9, -9, 8),
-            new CoinRow(1726, -10, 0, 7),
-            new CoinRow(2026, 9, 9, 6),
-            new CoinRow(2416, -6, 6, 7),
-            new CoinRow(2716, 5, 5, 8),
-            new CoinRow(2956, -6, -6, 9),
-            new CoinRow(3186, -8, 4, 7),
-            new CoinRow(3466, 9, 9, 7),
-            new CoinRow(3626, 10, 2, 7),
-            new CoinRow(3996, 0, 0, 9),
-            new CoinRow(4290, 9, 9, 8),
-            new CoinRow(4708, -8, 8, 8),
-            new CoinRow(5059, -10, -10, 7),
-        },
             Land = new LandDef
             {
                 Coast = 330,
@@ -197,22 +175,6 @@ namespace SplitRush.Sim
             new Kicker(846, 14, 1.35, 11, 5, 3),
         },
                 Boings = new[] { new Spot2(240, 330), new Spot2(300, 200), new Spot2(620, 260), new Spot2(860, 280), new Spot2(90, 200), new Spot2(-110, 280), new Spot2(560, -120), new Spot2(730, 40), new Spot2(880, 190), new Spot2(760, -90), new Spot2(330, -40), new Spot2(120, 90), new Spot2(1130, 540), new Spot2(130, -330) },
-                Coins = new[]
-        {
-            new CoinLine(230, 296, 1.9, 8),
-            new CoinLine(420, 238, 1.45, 7),
-            new CoinLine(640, 312, 1.75, 7),
-            new CoinLine(860, 360, 0.9, 7),
-            new CoinLine(-66, 176, 0, 8),
-            new CoinLine(240, 734, 1.45, 8),
-            new CoinLine(402, 560, 0, 8),
-            new CoinLine(1178, 540, 3.1, 7),
-            new CoinLine(520, -505, 1.8, 8),
-            new CoinLine(130, -404, 1.4, 8),
-            new CoinLine(760, -34, 0.55, 8),
-            new CoinLine(-142, 34, 0, 9),
-            new CoinLine(104, -122, -1.2, 7),
-        },
             },
         };
     }

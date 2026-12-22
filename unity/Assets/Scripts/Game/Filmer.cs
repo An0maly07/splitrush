@@ -41,6 +41,9 @@ namespace SplitRush
             view = game.view;
             view.cam.aspect = 16 / 9f;
             for (int i = 0; i < 40; i++) yield return null;
+            // The first picture after starting comes out dark, so take that one twice.
+            yield return Shoot("menu");
+            yield return null;
             yield return Shoot("menu");
             game.Begin(false);
             game.Race.Autopilot(0);

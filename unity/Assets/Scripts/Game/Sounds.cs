@@ -11,7 +11,6 @@ namespace SplitRush
     public sealed class Sounds : MonoBehaviour
     {
         private const float All = 0.9f, Effects = 0.66f;
-        /// <summary>Semitones for fizz drops picked up one after another.</summary>
         /// <summary>Share of top speed where each gear ends.</summary>
         private static readonly float[] Gears = { 0.24f, 0.47f, 0.72f, 1.5f };
         /// <summary>The note each engine loop was recorded at: idle, low and high.</summary>

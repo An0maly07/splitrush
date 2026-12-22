@@ -71,6 +71,7 @@ half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
     s.gloss = s.leafy = 0;
     float3 normal = normalize(i.normal);
     if (_Cull < 0.5 && !front) normal = -normal;
+    s.plain = normal;
     half3 colour = _Color.rgb;
     float relief;
 #if defined(_LAND)
@@ -104,7 +105,8 @@ half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
 #if defined(_BUMPS)
     normal = Emboss(i.world, normal, SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, i.uv.xy).r * 2.2);
 #endif
-    normal = Emboss(i.world, normal, relief);
+    // Fine grain only shows up close. Further away it would flicker.
+    normal = Emboss(i.world, normal, relief * (1.0 - smoothstep(12.0, 70.0, i.uv.z)));
     s.colour = colour;
     s.normal = normal;
     s.at = i.world;
