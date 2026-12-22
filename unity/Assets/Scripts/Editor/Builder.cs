@@ -365,7 +365,7 @@ namespace SplitRush.Editing
             view.paintMaterial = PropMaterial("Goo");
             view.ringMaterial = PropMaterial("Ring");
             view.disc = Save(Disc(1.35f, 24), "Disc.asset");
-            view.ball = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+            view.ball = Save(Ball(0.5f, 64), "Ball.asset");
             var shade = New("Flat", "Shadow");
             shade.SetColor("_Color", new Color(0.043f, 0.051f, 0.078f, 0.3f));
             view.shadowMaterial = SaveMaterial(shade);
@@ -488,6 +488,25 @@ namespace SplitRush.Editing
             var prefab = PrefabUtility.SaveAsPrefabAsset(parts[0].gameObject, $"{Out}/Racers/{r.id}.prefab");
             Object.DestroyImmediate(parts[0].gameObject);
             return prefab.GetComponent<RacerRig>();
+        }
+
+        /// <summary>A smooth ball.</summary>
+        private static Mesh Ball(float radius, int sides)
+        {
+            int rows = sides / 2, across = sides + 1;
+            var normals = new Vector3[across * (rows + 1)];
+            var triangles = new List<int>();
+            for (int j = 0; j <= rows; j++)
+                for (int i = 0; i <= sides; i++)
+                {
+                    float a = i * Mathf.PI * 2 / sides, b = j * Mathf.PI / rows;
+                    int n = j * across + i;
+                    normals[n] = new Vector3(Mathf.Cos(a) * Mathf.Sin(b), Mathf.Cos(b), Mathf.Sin(a) * Mathf.Sin(b));
+                    if (i < sides && j < rows) triangles.AddRange(new[] { n, n + 1, n + across, n + 1, n + across + 1, n + across });
+                }
+            var m = new Mesh { name = "Ball", vertices = Array.ConvertAll(normals, p => p * radius), normals = normals, uv = new Vector2[normals.Length], triangles = triangles.ToArray() };
+            m.RecalculateBounds();
+            return m;
         }
 
         /// <summary>A flat disc that faces along z.</summary>

@@ -66,8 +66,8 @@ half3 Ground(float3 at, float3 up, float3 lie, out Skin skin, out half rough)
     // Two sizes of grass on top of each other, so the pattern never shows.
     Skin turf = Laid(KIND_GRASS, at.xz, 1.0), broad = Laid(KIND_GRASS, at.zx + 7.3, 0.23);
     turf.tint *= lerp(1.0, broad.tint, 0.6);
-    half3 grassy = lerp(half3(0.1119, 0.2747, 0.0273), half3(0.2582, 0.4452, 0.0561), smoothstep(0.3, 0.7, wide.x * 0.6 + near.x * 0.4));
-    grassy = lerp(grassy, half3(0.3968, 0.3968, 0.0782), smoothstep(0.58, 0.78, wide.z * 0.6 + near.y * 0.4) * 0.55);
+    half3 grassy = lerp(half3(0.0844, 0.1946, 0.0296), half3(0.2122, 0.3419, 0.0595), smoothstep(0.3, 0.7, wide.x * 0.6 + near.x * 0.4));
+    grassy = lerp(grassy, half3(0.3663, 0.3515, 0.0976), smoothstep(0.58, 0.78, wide.z * 0.6 + near.y * 0.4) * 0.55);
     half3 colour = grassy * turf.tint;
     rough = KINDS_ROUGH[KIND_GRASS];
     skin = turf;
@@ -136,7 +136,8 @@ half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
     // Only the tips catch the light. It is dark down between the strands.
     half strand = i.colour.a;
     clip(strand < 0.01 ? 1.0 : skin.high * 1.05 - strand);
-    colour *= lerp(0.55, 1.25, sqrt(strand));
+    half patchy = SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, i.at.xy * 0.21 + i.at.z * 0.13).r;
+    colour *= lerp(0.55, 1.25, sqrt(strand)) * lerp(0.72, 1.24, smoothstep(0.3, 0.7, patchy)) * lerp(0.86, 1.1, smoothstep(-0.6, 0.9, i.upward.y));
     skin.rough = 0;
     skin.shade = lerp(0.6, 1.0, strand);
     skin.slope = 0;

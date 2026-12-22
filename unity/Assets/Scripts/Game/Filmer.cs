@@ -51,6 +51,8 @@ namespace SplitRush
             yield return Shoot("menu");
             game.Begin(false);
             game.Race.Autopilot(0);
+            // The menu's karts are only gone after this frame.
+            yield return null;
             // Every driver from close by, from the front, the side and behind.
             KartView.Filming = true;
             var seen = new HashSet<string>();
