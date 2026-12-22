@@ -61,7 +61,7 @@ namespace SplitRush
             Field = new[] { mine }.Concat(view.racers.Where(r => r != mine).Take(bots)).ToArray();
             Race = new Race(Track, new RaceOptions { Seed = Random.Range(0, int.MaxValue), Bots = bots, Difficulty = Level, Roam = roam });
             view.Seat(Field);
-            hud.Reset();
+            hud.Clear();
             ahead = 0;
         }
 

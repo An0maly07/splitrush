@@ -235,7 +235,7 @@ namespace SplitRush
         }
 
         /// <summary>A new race: clears whatever was left from the last one.</summary>
-        public void Reset()
+        public void Clear()
         {
             racing.gameObject.SetActive(!game.Roaming);
             for (int i = 0; i < dots.Length; i++)
