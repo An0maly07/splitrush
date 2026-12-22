@@ -55,6 +55,7 @@ namespace SplitRush
             var eye = cam.transform.position;
             for (int i = 0; i < karts.Count; i++) karts[i].Pose(race.Karts[i], race, alpha, dt, eye);
             Look.Player = karts[me].Position;
+            island.ShowSigns(shot != Shot.Garage);
             Chase.Aim(race.Karts[me], karts[me], dt, shot, race);
             eye = cam.transform.position;
             Glows(race, eye);

@@ -399,7 +399,7 @@ GraphicsSettings.lightsUseLinearIntensity = true;
         private static Island Land(World world, Mesh[] meshes, Material[] materials)
         {
             var island = new GameObject("Island").AddComponent<Island>();
-            var tagged = new Dictionary<string, List<Transform>> { ["boing"] = new List<Transform>(), ["sail"] = new List<Transform>(), ["arch"] = new List<Transform>() };
+            var tagged = new Dictionary<string, List<Transform>> { ["boing"] = new List<Transform>(), ["sail"] = new List<Transform>(), ["arch"] = new List<Transform>(), ["sign"] = new List<Transform>() };
             foreach (var s in world.All.statics)
             {
                 var o = Piece(s.tag == "" ? meshes[s.mesh].name : s.tag, island.transform, meshes[s.mesh], materials[s.material], s.cast);
@@ -409,6 +409,7 @@ GraphicsSettings.lightsUseLinearIntensity = true;
             island.boings = tagged["boing"].ToArray();
             island.sails = tagged["sail"].ToArray();
             island.balloons = tagged["arch"].ToArray();
+            island.signs = tagged["sign"].ToArray();
             island.pads = materials[Array.FindIndex(world.All.materials, p => p.map == "Pad")];
             return island;
         }

@@ -6,7 +6,7 @@ namespace SplitRush
     /// <summary>The parts of the island that move by themselves: trampolines, windmill sails, the start arch and the boost pads.</summary>
     public sealed class Island : MonoBehaviour
     {
-        public Transform[] boings = Array.Empty<Transform>(), sails = Array.Empty<Transform>(), balloons = Array.Empty<Transform>();
+        public Transform[] boings = Array.Empty<Transform>(), sails = Array.Empty<Transform>(), balloons = Array.Empty<Transform>(), signs = Array.Empty<Transform>();
         public Material pads;
         private float[] squash, speed;
         private Vector3[] lift;
@@ -27,6 +27,12 @@ namespace SplitRush
                 if (!moving) moving = new Material(pads);
                 r.sharedMaterial = moving;
             }
+        }
+
+        /// <summary>The name on the start arch. The menu hides it, because the logo is already there.</summary>
+        public void ShowSigns(bool on)
+        {
+            foreach (var s in signs) if (s.gameObject.activeSelf != on) s.gameObject.SetActive(on);
         }
 
         private void OnDestroy() => Destroy(moving);
