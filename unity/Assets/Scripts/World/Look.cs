@@ -13,6 +13,7 @@ namespace SplitRush
         private static readonly int SkinId = Shader.PropertyToID("_RushSkin"), SlopeId = Shader.PropertyToID("_RushSlope"), CardsId = Shader.PropertyToID("_RushCards"), TimeId = Shader.PropertyToID("_RushTime"), PlayerId = Shader.PropertyToID("_RushPlayer");
         private static readonly int EyeId = Shader.PropertyToID("_RushEye"), DetailId = Shader.PropertyToID("_RushDetail");
         private static readonly int NoiseId = Shader.PropertyToID("_RushNoise"), CloudsId = Shader.PropertyToID("_RushClouds"), GlowAtId = Shader.PropertyToID("_RushGlowAt"), GlowTintId = Shader.PropertyToID("_RushGlowTint");
+        private static readonly int MadeId = Shader.PropertyToID("_RushMade"), ShineId = Shader.PropertyToID("_RushShine");
 
         /// <summary>Seconds, standing still while the game is paused.</summary>
         public static float Clock { get; private set; }
@@ -41,6 +42,8 @@ namespace SplitRush
             Shader.SetGlobalTexture(CardsId, cards);
             Shader.SetGlobalTexture(NoiseId, noise);
             Shader.SetGlobalFloat(CloudsId, 1);
+            Shader.SetGlobalVectorArray(MadeId, Kinds.Made);
+            Shader.SetGlobalVectorArray(ShineId, Kinds.Shine);
             Player = new Vector3(0, -999, 0);
         }
 

@@ -29,6 +29,8 @@ namespace SplitRush
         private readonly Renderer[] parts;
         private readonly Matrix4x4[] coats = new Matrix4x4[RacerRig.Coats];
         private bool casts = true;
+        private static readonly int LayersId = Shader.PropertyToID("_Layers");
+        private MaterialPropertyBlock layers;
         private float squash, heave, droop, droopSpeed, stretch, stretchSpeed, roll, bank, camber, pitch, balloonOut, neckLean, neckLength = 1, wheelTurn;
 
         public KartView(RacerRig prefab, Transform parent, Track track, Puffs puffs, Mesh disc, Mesh ball, Material shadowMaterial, Material bubbleMaterial)
@@ -218,11 +220,13 @@ namespace SplitRush
         {
             // On low quality fur is a single smooth coat.
             int count = !Rich ? 1 : lens < 13 ? RacerRig.Coats : lens < 26 ? RacerRig.Coats / 2 : lens < 60 ? 3 : 1;
+            layers ??= new MaterialPropertyBlock();
+            layers.SetFloat(LayersId, count);
             foreach (var f in Rig.furs)
             {
                 var at = f.at.localToWorldMatrix;
                 for (int i = 0; i < count; i++) coats[i] = at;
-                var how = new RenderParams(f.material) { worldBounds = new Bounds(root.position, Vector3.one * 8), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
+                var how = new RenderParams(f.material) { matProps = layers, worldBounds = new Bounds(root.position, Vector3.one * 8), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
                 Graphics.RenderMeshInstanced(how, f.mesh, 0, coats, count);
             }
             if (casts == lens < 45) return;

@@ -69,7 +69,7 @@ half3 Ground(float3 at, float3 up, float3 lie, out Skin skin, out half rough)
     half3 grassy = lerp(half3(0.0844, 0.1946, 0.0296), half3(0.2122, 0.3419, 0.0595), smoothstep(0.3, 0.7, wide.x * 0.6 + near.x * 0.4));
     grassy = lerp(grassy, half3(0.3663, 0.3515, 0.0976), smoothstep(0.58, 0.78, wide.z * 0.6 + near.y * 0.4) * 0.55);
     half3 colour = grassy * turf.tint;
-    rough = KINDS_ROUGH[KIND_GRASS];
+    rough = KINDS_ROUGH(KIND_GRASS);
     skin = turf;
 
     // Tracks and shores: sand, with grass creeping in at the edges.
@@ -94,6 +94,11 @@ half3 Ground(float3 at, float3 up, float3 lie, out Skin skin, out half rough)
     skin.slope *= 1.0 - snow * 0.6;
     return lerp(colour, half3(0.86, 0.9, 0.96) * lerp(1.0, beach.tint, 0.25), snow);
 }
+#endif
+
+#if defined(FUR)
+// How many layers this coat is drawn in.
+float _Layers;
 #endif
 
 half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
@@ -130,13 +135,15 @@ half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
     skin = Wrapped(kind, i.at, i.upward);
     colour *= skin.tint;
     #endif
-    s.rough = KINDS_ROUGH[kind];
+    s.rough = KINDS_ROUGH(kind);
 #endif
 #if defined(FUR)
     // Only the tips catch the light. It is dark down between the strands.
     half strand = i.colour.a;
     clip(strand < 0.01 ? 1.0 : skin.high * 1.05 - strand);
     half patchy = SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, i.at.xy * 0.21 + i.at.z * 0.13).r;
+    // Seen from outside, the last layer is always the tips, however few layers there are.
+    strand = _Layers < 1.5 ? 0.6 : min(1.0, strand * FUR / _Layers);
     colour *= lerp(0.55, 1.25, sqrt(strand)) * lerp(0.72, 1.24, smoothstep(0.3, 0.7, patchy)) * lerp(0.86, 1.1, smoothstep(-0.6, 0.9, i.upward.y));
     skin.rough = 0;
     skin.shade = lerp(0.6, 1.0, strand);
@@ -153,8 +160,8 @@ half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
         normal = rounded;
         s.through = 1;
     }
-    alpha = saturate((alpha - 0.5) / max(fwidth(alpha), 1e-3) + 0.5);
-    clip(alpha - 0.02);
+    // Softening these edges through the picture's own smoothing makes them vanish in Chrome on a Mac.
+    clip(alpha - 0.5);
 #endif
     s.plain = normal;
 #if defined(_BUMPS)
@@ -163,8 +170,8 @@ half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
     s.normal = normalize(normal + i.turnX * skin.slope.x + i.turnY * skin.slope.y + i.turnZ * skin.slope.z);
     s.colour = colour;
     s.rough = clamp(s.rough + skin.rough * 0.7, 0.04, 1.0);
-    s.metal = KINDS_METAL[kind];
-    s.coat = KINDS_COAT[kind] * _Coat;
+    s.metal = KINDS_METAL(kind);
+    s.coat = KINDS_COAT(kind) * _Coat;
     s.shade = skin.shade;
     s.at = i.world;
     s.receive = _Receive;

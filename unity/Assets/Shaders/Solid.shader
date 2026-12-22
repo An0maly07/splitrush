@@ -28,7 +28,6 @@ Shader "Split Rush/Solid"
     {
         Tags { "RenderType" = "Opaque" "RenderPipeline" = "UniversalPipeline" "Queue" = "Geometry" }
         Cull [_Cull]
-        AlphaToMask [_Mask]
 
         Pass
         {
@@ -56,7 +55,6 @@ Shader "Split Rush/Solid"
             Name "Shadow"
             Tags { "LightMode" = "ShadowCaster" }
             ColorMask 0
-            AlphaToMask Off
             HLSLPROGRAM
             #pragma target 3.5
             #pragma vertex ShadowVert
@@ -74,7 +72,6 @@ Shader "Split Rush/Solid"
             Name "Depth"
             Tags { "LightMode" = "DepthOnly" }
             ColorMask R
-            AlphaToMask Off
             HLSLPROGRAM
             #pragma target 3.5
             #pragma vertex DepthVert

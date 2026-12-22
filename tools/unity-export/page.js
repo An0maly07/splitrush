@@ -229,13 +229,19 @@ async function shapes() {
   });
 }
 
-/** What things are made of, as tables for the shaders. Never whole numbers: browsers on a Mac read those back as zero. */
+/**
+ * What things are made of: names for the shaders, and the numbers for Look.cs to hand to them. A table inside the shader
+ * itself would be filled in again for every pixel, which made each picture ten times slower to draw.
+ */
 function kinds() {
-  const of = SURFACE_NAMES.map((n) => SURFACES[n]), n = of.length;
-  const table = (name, f, type = 'half') => `static const ${type} KINDS_${name}[${n}] = { ${of.map(f).join(', ')} };\n`;
-  return SURFACE_NAMES.map((name, i) => `#define KIND_${name.toUpperCase()} ${i}\n`).join('')
-    + table('TILE', (s) => TILES.indexOf(s.tile), 'float') + table('SCALE', (s) => s.scale, 'float') + table('FORCE', (s) => s.force) + table('RELIEF', (s) => s.relief)
-    + table('ROUGH', (s) => s.rough) + table('METAL', (s) => s.metal ?? 0) + table('COAT', (s) => s.coat ?? 0);
+  const of = SURFACE_NAMES.map((n) => SURFACES[n]), f = (v) => `${v ?? 0}f`;
+  const table = (name, row) => `        public static readonly Vector4[] ${name} =\n        {\n${of.map((s, i) => `            new Vector4(${row(s).map(f).join(', ')}), // ${SURFACE_NAMES[i]}\n`).join('')}        };\n`;
+  return {
+    names: SURFACE_NAMES.map((name, i) => `#define KIND_${name.toUpperCase()} ${i}\n`).join('') + `#define KINDS ${of.length}\n`,
+    tables: `using UnityEngine;\n\nnamespace SplitRush\n{\n    /// <summary>What things are made of, in the order of Kinds.hlsl.</summary>\n    public static class Kinds\n    {\n`
+      + `        /// <summary>Which texture, its repeats a metre, how strong its colours are and how deep its relief is.</summary>\n${table('Made', (s) => [TILES.indexOf(s.tile), s.scale, s.force, s.relief])}\n`
+      + `        /// <summary>Roughness, metal and clear varnish.</summary>\n${table('Shine', (s) => [s.rough, s.metal, s.coat, 0])}    }\n}\n`,
+  };
 }
 
 /** The light of the whole sky, boiled down to nine colours: spherical harmonics, already spread out over a half sphere. */
@@ -329,7 +335,8 @@ async function run() {
   const mapping = [o[0], (x[0] - o[0]) / 1000, o[1], (z[1] - o[1]) / 1000];
 
   const at = push(new Float32Array(spots));
-  return { size, pictures, kinds: kinds() + skyLight(view), head: { meshes, materials, statics, groups, spots: at, meadow, props, rigs, map: mapping } };
+  const { names, tables } = kinds();
+  return { size, pictures, names: names + skyLight(view), tables, head: { meshes, materials, statics, groups, spots: at, meadow, props, rigs, map: mapping } };
 }
 
 /** One slice of the packed numbers as base64, ending in a bar. */

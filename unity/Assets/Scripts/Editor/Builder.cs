@@ -170,8 +170,6 @@ namespace SplitRush.Editing
             urp.shadowNormalBias = 1;
             var more = new SerializedObject(urp);
             more.FindProperty("m_SoftShadowsSupported").boolValue = true;
-            // Soft edges of leaves need a picture with room for transparency.
-            more.FindProperty("m_HDRColorBufferPrecision").intValue = (int)HDRColorBufferPrecision._64Bits;
             more.FindProperty("m_AdditionalLightsRenderingMode").intValue = (int)LightRenderingMode.Disabled;
             more.ApplyModifiedPropertiesWithoutUndo();
             return urp;

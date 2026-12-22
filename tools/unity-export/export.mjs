@@ -43,7 +43,9 @@ try {
   size.writeInt32LE(head.length);
   const packed = gzipSync(Buffer.concat([size, head, body]), { level: 9 });
   writeFileSync(join(art, 'World.bytes'), packed);
-  writeFileSync(join(root, 'unity/Assets/Shaders/Kinds.hlsl'), `// Written by tools/unity-export from src/render/surfaces.ts and sky.ts. Do not change it by hand.\n${done.kinds}`);
+  const by = '// Written by tools/unity-export from src/render/surfaces.ts and sky.ts. Do not change it by hand.\n';
+  writeFileSync(join(root, 'unity/Assets/Shaders/Kinds.hlsl'), by + done.names);
+  writeFileSync(join(root, 'unity/Assets/Scripts/World/Kinds.cs'), by + done.tables);
   for (const [name, url] of Object.entries(done.pictures)) writeFileSync(join(art, name), Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
   const { meshes, materials, statics, groups, rigs } = done.head;
   console.log(`${meshes.length} meshes, ${meshes.reduce((n, m) => n + m.verts, 0)} points, ${materials.length} materials, ${statics.length} objects, ${groups.length} groups with ${groups.reduce((n, g) => n + g.count, 0)} copies, ${rigs.length} racers`);

@@ -4,7 +4,7 @@
 // Shared by every Split Rush shader: sky and haze, what things are made of, and how light falls on them.
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-// Written by tools/unity-export: the table of surfaces, and the light of the sky.
+// Written by tools/unity-export: the names of the surfaces, and the light of the sky.
 #include "Kinds.hlsl"
 
 // Set once a frame by Look.cs.
@@ -74,6 +74,17 @@ SAMPLER(sampler_RushSkin);
 TEXTURE2D_ARRAY(_RushCards);
 SAMPLER(sampler_RushCards);
 
+// Set once by Look.cs, from Kinds.cs. As a table in here it would be filled in again for every pixel, which is very slow.
+float4 _RushMade[KINDS];
+float4 _RushShine[KINDS];
+#define KINDS_TILE(kind) _RushMade[kind].x
+#define KINDS_SCALE(kind) _RushMade[kind].y
+#define KINDS_FORCE(kind) _RushMade[kind].z
+#define KINDS_RELIEF(kind) _RushMade[kind].w
+#define KINDS_ROUGH(kind) _RushShine[kind].x
+#define KINDS_METAL(kind) _RushShine[kind].y
+#define KINDS_COAT(kind) _RushShine[kind].z
+
 // Tint, height, slope in the model's own space, how much rougher or smoother than usual, and shade.
 struct Skin
 {
@@ -86,11 +97,11 @@ struct Skin
 Skin Made(int kind, half4 c, half4 d, float3 slope)
 {
     Skin s;
-    s.tint = max(0.0, 1.0 + (c.rgb * 1.992 - 1.0) * KINDS_FORCE[kind]);
+    s.tint = max(0.0, 1.0 + (c.rgb * 1.992 - 1.0) * KINDS_FORCE(kind));
     s.high = c.a;
-    s.slope = slope * KINDS_RELIEF[kind] * 2.0;
-    s.rough = (d.b - 0.5) * KINDS_FORCE[kind];
-    s.shade = lerp(1.0, d.a, min(1.0, KINDS_RELIEF[kind]));
+    s.slope = slope * KINDS_RELIEF(kind) * 2.0;
+    s.rough = (d.b - 0.5) * KINDS_FORCE(kind);
+    s.shade = lerp(1.0, d.a, min(1.0, KINDS_RELIEF(kind)));
     return s;
 }
 
@@ -99,8 +110,8 @@ Skin Wrapped(int kind, float3 p, float3 n)
 {
     float3 w = pow(abs(n), 5.0);
     w /= w.x + w.y + w.z + 1e-5;
-    float3 q = p * KINDS_SCALE[kind];
-    float tile = KINDS_TILE[kind];
+    float3 q = p * KINDS_SCALE(kind);
+    float tile = KINDS_TILE(kind);
     float2 a = float2(q.z, -q.y), b = float2(q.x, q.z), e = float2(q.x, -q.y);
     half4 c = SAMPLE_TEXTURE2D_ARRAY(_RushSkin, sampler_RushSkin, a, tile) * w.x + SAMPLE_TEXTURE2D_ARRAY(_RushSkin, sampler_RushSkin, b, tile) * w.y
         + SAMPLE_TEXTURE2D_ARRAY(_RushSkin, sampler_RushSkin, e, tile) * w.z;
@@ -113,9 +124,9 @@ Skin Wrapped(int kind, float3 p, float3 n)
 // Laid flat on the ground: one look instead of three.
 Skin Laid(int kind, float2 p, float scale)
 {
-    float2 q = p * KINDS_SCALE[kind] * scale;
-    half4 d = SAMPLE_TEXTURE2D_ARRAY(_RushSlope, sampler_RushSkin, q, KINDS_TILE[kind]);
-    return Made(kind, SAMPLE_TEXTURE2D_ARRAY(_RushSkin, sampler_RushSkin, q, KINDS_TILE[kind]), d, float3(d.x - 0.5, 0.0, d.y - 0.5));
+    float2 q = p * KINDS_SCALE(kind) * scale;
+    half4 d = SAMPLE_TEXTURE2D_ARRAY(_RushSlope, sampler_RushSkin, q, KINDS_TILE(kind));
+    return Made(kind, SAMPLE_TEXTURE2D_ARRAY(_RushSkin, sampler_RushSkin, q, KINDS_TILE(kind)), d, float3(d.x - 0.5, 0.0, d.y - 0.5));
 }
 
 Skin Blend(Skin a, Skin b, half t)
