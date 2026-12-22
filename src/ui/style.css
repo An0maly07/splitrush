@@ -115,7 +115,7 @@ body.roam #place, body.roam #laps, body.roam #item { display: none; }
 #rush.wind { opacity: 0.22; animation: jit 0.16s steps(2) infinite; }
 #rush.on { opacity: 1; animation: jit 0.12s steps(2) infinite; }
 
-#rate { font-size: 13px; opacity: 0.75; margin: 10px 0 0; text-align: center; }
+#song, #rate { font-size: 13px; opacity: 0.75; margin: 10px 0 0; text-align: center; }
 #touch { display: none; }
 body.touch #touch { display: block; }
 #touch button, #stick { position: absolute; pointer-events: auto; touch-action: none; }

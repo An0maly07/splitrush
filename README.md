@@ -42,7 +42,7 @@ Every key can be changed under **Controls** in the menu. The same screen has two
 | --- | --- |
 | `src/sim/` | The rules: driving, track, bots, items, laps. No drawing or browser code, so an online race server can run the same files later. |
 | `src/render/` | Everything you see: track, scenery, characters, particles, camera. |
-| `src/audio/` | Sound effects, engine and music, all made in code. |
+| `src/audio/` | The engine mix, sound effects and song choice. Recordings are in `sfx/`, songs in `public/music/`, and `tools/sounds.py` rebuilds both. |
 | `src/ui/` | Menus, race display, icons, controls and the rhyming caller. |
 | `src/textures/` | Painted surfaces for the road, land, props and characters, made by `tools/textures.py`. |
 | `test/` | Checks that bots finish, items work, drifting pays off and nobody can skip half a lap. |

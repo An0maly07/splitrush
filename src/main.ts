@@ -39,6 +39,7 @@ class Game {
   private stay = store.get('stay') === '1';
   private hintText = '';
   private coins = -1;
+  private throttle = 0;
   private readonly sound = new Sound();
   private readonly dots: SVGCircleElement[] = [];
   private readonly map = minimapPath(this.track);
@@ -98,7 +99,7 @@ class Game {
     this.setRace(0);
     const k = this.race.karts[ME];
     k.put(this.track, 28, 0);
-    this.sound.startMusic(112);
+    this.sound.playMusic('menu');
     this.view.cheer(ME, 1.2);
     const best = store.get('best.v3');
     $('best').textContent = best ? `Your best race: ${clock(+best)}` : '';
@@ -116,7 +117,7 @@ class Game {
       d.style.display = this.field[i] ? '' : 'none';
       if (this.field[i]) d.setAttribute('fill', this.field[i].kart);
     });
-    this.sound.startMusic(roam ? 118 : 132);
+    this.sound.playMusic(roam ? 'explore' : 'race');
     this.call(roam ? 'No race, no rush, no finishing line. Go where you like and take your time!' : say('start'), 4);
     this.show('race');
     (document.activeElement as HTMLElement | null)?.blur();
@@ -125,6 +126,7 @@ class Game {
   private setPaused(on: boolean) {
     this.show(on ? 'paused' : 'race');
     this.sound.pause(on);
+    if (on) $('song').textContent = this.sound.song && `Now playing: ${this.sound.song}`;
     if (on) $('rate').textContent = `Drawing ${this.view.fps} frames a second in ${this.view.quality} quality.`;
     if (on) $('resume').focus();
     else (document.activeElement as HTMLElement | null)?.blur();
@@ -313,6 +315,7 @@ class Game {
     const running = this.screen === 'race' || this.screen === 'results';
     if (running) {
       const input = this.controls.read(this.race.time >= 0);
+      this.throttle = input.throttle;
       if (this.stay) input.steer = stayOnRoad(this.race.karts[ME], this.track, input.steer);
       this.acc += dt;
       const inputs = new Map<number, Input>([[ME, input]]);
@@ -330,21 +333,41 @@ class Game {
     else if (me.look) shot = 'back';
     this.view.draw(this.race, running ? this.acc / DT : 1, this.screen === 'paused' ? 0 : dt, ME, shot);
 
-    this.sound.drive(this.screen === 'race' && !me.finished, this.race.time < 0 ? 4 : me.speed, me.boost > 0, me.drift !== 0 && me.grounded, me.tier);
-    this.sound.update();
+    if (this.screen !== 'paused') this.sound.drive({
+      on: this.screen === 'race' && !me.finished, speed: me.speed, throttle: this.throttle, boost: me.boost > 0,
+      drifting: me.drift !== 0 && me.grounded, tier: me.tier, grounded: me.grounded, surface: me.spot.surface, waiting: this.race.time < 0,
+    }, this.nearestRival(), dt);
     const racing = this.screen === 'race' && !me.finished;
     $('rush').classList.toggle('on', racing && me.boost > 0);
     $('rush').classList.toggle('wind', racing && me.boost <= 0 && me.speed > TUNE.topSpeed * 0.9);
     if (running) this.hud(dt);
   }
 
+  /** How loud another kart is from here, and on which side. */
+  private hear(id: number) {
+    const me = this.race.karts[ME], k = this.race.karts[id];
+    const x = k.x - me.x, z = k.z - me.z, d = Math.hypot(x, z);
+    return { near: Math.max(0, 1 - d / 55), pan: ((z * Math.sin(me.yaw) - x * Math.cos(me.yaw)) / Math.max(d, 6)) * 0.7 };
+  }
+
+  private nearestRival() {
+    const me = this.race.karts[ME];
+    let best = null, near = 0;
+    for (const k of this.race.karts) {
+      if (k.id === ME) continue;
+      const at = this.hear(k.id);
+      if (at.near <= near) continue;
+      near = at.near;
+      const ahead = (k.x - me.x) * Math.sin(me.yaw) + (k.z - me.z) * Math.cos(me.yaw);
+      best = { ...at, speed: k.speed, closing: (me.speed - k.speed) * Math.sign(ahead) };
+    }
+    return best;
+  }
+
   private on(e: GameEvent) {
     const me = this.race.karts[ME];
     this.view.handle(e, this.race, ME);
-    this.sound.handle(e, ME, this.field[ME].character, (id) => {
-      const k = this.race.karts[id];
-      return Math.max(0, 1 - Math.hypot(k.x - me.x, k.z - me.z) / 45);
-    });
+    this.sound.handle(e, ME, (id) => this.field[id].character, (id) => this.hear(id));
     if (e.type === 'count') return this.shout(e.n === 0 ? 'Rush!' : String(e.n));
     if (e.type === 'bump' && e.other === ME) this.controls.rumble(0.4, 90);
     if (e.kart !== ME) return;
@@ -354,7 +377,8 @@ class Game {
     if (e.type === 'lap') {
       const final = e.lap === this.race.laps;
       this.shout(final ? 'Final lap!' : `Lap ${e.lap}`);
-      if (final) { this.sound.bpm = 156; this.call(say('last')); }
+      this.sound.lap(final);
+      if (final) this.call(say('last'));
     } else if (e.type === 'startBoost') this.call('Perfect start!', 2);
     else if (e.type === 'startStall') this.call('Too many revs! The engine flooded.', 2.5);
     else if (e.type === 'hit') this.call(say('hit'));
@@ -372,7 +396,6 @@ class Game {
       if (me.finished < best) store.set('best.v3', String(me.finished));
       $('rhyme').textContent = say(e.place === 1 ? 'win' : e.place <= 3 ? 'podium' : 'rest');
       $('verdict').textContent = e.place === 1 ? 'You won!' : `You came ${e.place}${ordinal(e.place)}`;
-      this.sound.bpm = 118;
     }
   }
 
@@ -393,7 +416,7 @@ class Game {
   private hud(dt: number) {
     const me = this.race.karts[ME];
     if (this.callerT > 0 && (this.callerT -= dt) <= 0) $('caller').classList.remove('on');
-    if (this.finishT > 0 && (this.finishT -= dt) <= 0) this.show('results');
+    if (this.finishT > 0 && (this.finishT -= dt) <= 0) { this.show('results'); this.sound.playMusic('menu'); }
     if (this.screen === 'results') return this.results();
 
     if (me.place !== this.hudPlace) {
