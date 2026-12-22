@@ -50,10 +50,11 @@ Every key can be changed under **Controls** in the menu. The same screen has two
 Good places to tweak:
 
 - **How driving feels, on the road and off it:** `TUNE` at the top of `src/sim/kart.ts`
-- **Track shape, ramps, bridges, bounce pads, boost pads, coins and item boxes:** `SPRING_HOLLOW` at the bottom of `src/sim/track.ts`
+- **Track shape, ramps, bridges, bounce pads, boost pads and item boxes:** `SPRING_HOLLOW` at the bottom of `src/sim/track.ts`
 - **Mountains, lakes, sandy tracks, villages, windmills and jumps out in the fields:** the `land` part of the same block. `src/sim/land.ts` turns it into the ground karts drive on
 - **How much of a lap a cut across the fields may save:** `MAX_CUT` in `src/sim/track.ts`
-- **Bot speed:** `SKILL` at the top of `src/sim/bots.ts`
+- **Speed at 50, 100, 150 and 200 horsepower:** `PACE` in `src/sim/kart.ts`
+- **How well bots drive at each one:** `SKILL` at the top of `src/sim/bots.ts`
 - **Item odds:** `FRONT` and `BACK` in `src/sim/items.ts`
 
 ## Commands

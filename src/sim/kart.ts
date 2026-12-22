@@ -1,10 +1,11 @@
 import { angDiff, clamp, damp, lerp, mod, smooth } from './math';
-import { COINS, type ItemId } from './items';
+import type { ItemId } from './items';
 import type { Spot, Track } from './track';
 
 /** Every number that shapes how driving feels lives here. */
 export const TUNE = {
-  topSpeed: 58,
+  /** Metres a second at 150 horsepower. */
+  topSpeed: 60,
   accel: 34,
   brake: 80,
   coast: 14,
@@ -53,6 +54,11 @@ export const TUNE = {
   radius: 1.15,
 } as const;
 
+/** Horsepower, and how fast each one is next to 150. */
+export type Power = 50 | 100 | 150 | 200;
+export const POWERS: readonly Power[] = [50, 100, 150, 200];
+export const PACE: Record<Power, number> = { 50: 0.8, 100: 0.9, 150: 1, 200: 1.5 };
+
 export interface Input {
   /** -1 left to 1 right. */
   steer: number;
@@ -67,7 +73,7 @@ export interface Input {
 export const NO_INPUT: Input = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, flip: false, look: false };
 
 export type GameEvent =
-  | { type: 'boing' | 'launch' | 'coin' | 'guard' | 'rescue' | 'skipped' | 'splash'; kart: number; power?: number }
+  | { type: 'boing' | 'launch' | 'guard' | 'rescue' | 'skipped' | 'splash'; kart: number; power?: number }
   | { type: 'hop' | 'land' | 'trick' | 'pad' | 'slip' | 'wall' | 'respawn' | 'startBoost' | 'startStall'; kart: number; power?: number }
   | { type: 'driftTier' | 'driftBoost'; kart: number; tier: number }
   | { type: 'bump'; kart: number; other: number }
@@ -101,7 +107,6 @@ export class Kart {
   hopping = false;
   /** Fell into the canyon and is waiting to be lifted out. */
   lost = false;
-  coins = 0;
   /** Holding goo behind the kart. */
   guard = false;
   /** Lean of the body while sliding, in radians. */
@@ -146,7 +151,13 @@ export class Kart {
   topScale = 1;
   look = false;
 
-  constructor(readonly id: number, readonly bot: boolean) {}
+  /** Pace scales the engine and the brakes. */
+  constructor(readonly id: number, readonly bot: boolean, readonly pace = 1) {}
+
+  /** How fast the kart would go at 150 horsepower. Sounds and speed lines follow this. */
+  get effort() {
+    return this.speed / this.pace;
+  }
 
   get slowed() {
     return this.spin > 0 || this.sticky > 0;
@@ -303,7 +314,7 @@ export class Kart {
   }
 
   private accelerate(dt: number, input: Input, control: number) {
-    let top: number = TUNE.topSpeed * this.topScale * (1 + COINS.each * this.coins);
+    let top: number = TUNE.topSpeed * this.pace * this.topScale;
     const boosting = this.boost > 0 && this.spin <= 0;
     if (boosting) top *= 1 + (TUNE.boostTop - 1) * this.boostPower;
     else if (this.grounded) {
@@ -315,6 +326,7 @@ export class Kart {
     if (this.sticky > 0) top *= 0.4;
     if (this.spin > 0) top *= 0.22;
 
+    const { pace } = this;
     const gas = clamp(input.throttle, 0, 1) * control;
     const brake = clamp(input.brake, 0, 1) * control;
     if (!this.grounded && !boosting) {
@@ -323,17 +335,17 @@ export class Kart {
     }
     if (brake > 0.1 && this.speed > 0.5) {
       // The brake always wins, so tapping it tucks the nose in.
-      this.speed = Math.max(0, this.speed - TUNE.brake * (gas > 0.1 ? 0.55 : 1) * brake * dt);
+      this.speed = Math.max(0, this.speed - TUNE.brake * pace * (gas > 0.1 ? 0.55 : 1) * brake * dt);
     } else if (this.speed > top) {
       // Bleed extra speed gently after a boost, quickly in grass or goo.
       const rate = this.slowed ? 50 : this.spot.surface === 'grass' ? 34 : 19;
-      this.speed = Math.max(top, this.speed - rate * dt);
+      this.speed = Math.max(top, this.speed - rate * pace * dt);
     } else if (boosting) {
-      this.speed = Math.min(top, this.speed + TUNE.boostAccel * dt);
+      this.speed = Math.min(top, this.speed + TUNE.boostAccel * pace * dt);
     } else if (brake > 0.1) {
       this.speed = Math.max(-TUNE.reverse, this.speed - 18 * brake * dt);
     } else if (gas > 0) {
-      const push = TUNE.accel * (1.15 - 0.85 * smooth(0.3, 1.02, this.speed / top));
+      const push = TUNE.accel * pace * (1.15 - 0.85 * smooth(0.3, 1.02, this.speed / top));
       this.speed = Math.min(top, this.speed + push * gas * dt * (this.speed < 0 ? 3 : 1));
     } else {
       this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), TUNE.coast * dt);
@@ -349,7 +361,7 @@ export class Kart {
       rate = this.steer * lerp(TUNE.turnSlow, TUNE.turnFast, smooth(9, 48, v)) * clamp(v / 4, 0, 1) * Math.sign(this.speed || 1);
       if (input.brake > 0.1 && this.speed > 5) rate *= TUNE.turnBrake;
     }
-    // Boosting keeps the same turning circle, so a boost never throws you wide.
+    // The turning circle stays the same at any speed, so neither a boost nor 200 horsepower throws you wide.
     rate *= Math.max(1, v / TUNE.topSpeed);
     if (!this.grounded && this.drift === 0) rate *= TUNE.airTurn;
     this.brushed = Math.max(0, this.brushed - dt);

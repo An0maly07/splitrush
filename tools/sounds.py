@@ -52,7 +52,6 @@ EFFECTS = {
     'lose': (jingle('SAX', 7), 2),
     'got': (jingle('PIZZI', 8, 10, 15), 1.5),
     'tier': (jingle('PIZZI', 4), 1),
-    'coin': (pick(UI, 'glass_001'), 1),
     'hop': (pick(UI, 'drop_002', 'drop_003'), 1),
     'click': (pick(KIT, 'pops/pop-medium-in', 'pops/pop-medium-out'), 1),
     'spring': (pick(MISC, 'spring_01', 'spring_02', 'spring_05') + pick(KIT, 'bounce-spin-zoom/move-spring'), 1),

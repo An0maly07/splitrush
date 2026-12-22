@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Input } from '../src/sim/kart';
+import type { Input, Power } from '../src/sim/kart';
 import { Bot } from '../src/sim/bots';
 import { Rng, angDiff, lerp, mod } from '../src/sim/math';
 import { DT, Race } from '../src/sim/race';
@@ -8,8 +8,8 @@ import { SPRING_HOLLOW, Track } from '../src/sim/track';
 const track = new Track(SPRING_HOLLOW);
 
 /** A stand-in for someone on a keyboard: only full left, full right or nothing, seen a moment late. */
-function drive(difficulty: 'easy' | 'normal' | 'hard', drifts: boolean, seed: number) {
-  const race = new Race(track, { seed, bots: 7, difficulty });
+function drive(power: Power, drifts: boolean, seed: number) {
+  const race = new Race(track, { seed, bots: 7, power });
   const me = race.karts[0];
   const where: string[] = [];
   let steer = 0, hold = 0, walls = 0;
@@ -35,7 +35,7 @@ function drive(difficulty: 'easy' | 'normal' | 'hard', drifts: boolean, seed: nu
     }
   }
   // SHOW=1 npx vitest run test/human.test.ts --silent=false
-  if (process.env.SHOW) console.log(difficulty, drifts, seed, me.finished.toFixed(1), '#' + me.place, 'walls', walls, where.join(' '));
+  if (process.env.SHOW) console.log(power, drifts, seed, me.finished.toFixed(1), '#' + me.place, 'walls', walls, where.join(' '));
   return { time: me.finished, place: me.place, walls };
 }
 
@@ -43,16 +43,22 @@ const SEEDS = [1, 2, 3, 4, 5, 6];
 const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
 
 it('is kind to beginners who never drift', () => {
-  const easy = SEEDS.map((s) => drive('easy', false, s)), normal = SEEDS.map((s) => drive('normal', false, s));
+  const easy = SEEDS.map((s) => drive(50, false, s)), normal = SEEDS.map((s) => drive(150, false, s));
   expect(mean(easy.map((r) => r.place))).toBeLessThan(3);
   expect(mean(normal.map((r) => r.place))).toBeGreaterThan(2);
   expect(mean(normal.map((r) => r.walls))).toBeLessThan(2);
 });
 
+it('stays drivable at 200 horsepower', () => {
+  const fast = SEEDS.slice(0, 3).map((s) => drive(200, true, s));
+  expect(Math.max(...fast.map((r) => r.time))).toBeLessThan(140);
+  expect(mean(fast.map((r) => r.walls))).toBeLessThan(5);
+});
+
 /** The same steady driver alone on the track, with and without drifting. */
 function solo(drifts: boolean) {
-  const race = new Race(track, { seed: 4, bots: 0, difficulty: 'normal' });
-  const bot = new Bot(new Rng(9), 'hard', 0);
+  const race = new Race(track, { seed: 4, bots: 0, power: 150 });
+  const bot = new Bot(new Rng(9), 150, 0);
   Object.assign(bot, { driftSkill: drifts ? 1 : 0.51 });
   const me = race.karts[0];
   let boosts = 0;

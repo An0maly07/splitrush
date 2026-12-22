@@ -26,11 +26,9 @@ export function rollItem(rng: Rng, place: number, field: number): ItemId {
 
 export interface ItemBox { id: number; x: number; y: number; z: number; s: number; l: number; wait: number }
 export interface Jelly { id: number; x: number; y: number; z: number; s: number; l: number; owner: number; age: number; fly: number; from: [number, number, number] }
-export interface Coin { id: number; x: number; y: number; z: number; s: number; wait: number }
 export interface Swirl { id: number; x: number; y: number; z: number; px: number; pz: number; s: number; l: number; owner: number; target: number; age: number; way: 1 | -1 }
 export interface Blast { id: number; owner: number; x: number; y: number; z: number; age: number; hit: Set<number> }
 
-export const COINS = { max: 10, each: 0.006, drop: 3 };
 export const BLAST = { radius: 18, time: 0.45 };
 export const SWIRL = { speed: 90, life: 7, radius: 2.3 };
 export const JELLY = { radius: 2.2, life: 45, lob: 40, fly: 0.75 };

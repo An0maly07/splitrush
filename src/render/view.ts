@@ -13,7 +13,6 @@ import { buildWorld, type World } from './world';
 const SPARK = [C.cream, C.teal, C.tangerine, C.lilac];
 const CONFETTI = [C.coral, C.lemon, C.teal, C.lilac, C.green, C.tangerine];
 
-const MAX_COINS = 320;
 
 interface Seat {
   style: RacerStyle;
@@ -75,7 +74,6 @@ export class View {
   private seats: Seat[] = [];
   private readonly fx = new Particles();
   private readonly boxes: THREE.InstancedMesh;
-  private readonly coins: THREE.InstancedMesh;
   private readonly jellies: THREE.InstancedMesh;
   private readonly swirls: THREE.InstancedMesh[] = [];
   private readonly blastRings: THREE.Mesh[] = [];
@@ -122,10 +120,6 @@ export class View {
       c.fillText('?', 128, 140);
     });
     this.boxes = new THREE.InstancedMesh(new RoundedBoxGeometry(2, 2, 2, 3, 0.32), toon({ map: q, emissive: C.lemon, emissiveIntensity: 0.18 }), 96);
-    // Fizz drops: fat, twinkling drops of lemonade.
-    const drop = new Sculpt().lathe('#FFC93C', [[0.02, -0.62], [0.2, -0.6], [0.37, -0.52], [0.49, -0.37], [0.55, -0.16], [0.53, 0.05], [0.44, 0.27], [0.3, 0.5], [0.16, 0.74], [0.07, 0.92], [0.02, 0.97]], {}, 18)
-      .ball(C.cream, 0.13, [-0.24, 0.02, 0.4], [1, 1.7, 0.5], 8).ball(C.cream, 0.13, [0.24, 0.02, -0.4], [1, 1.7, 0.5], 8).build();
-    this.coins = new THREE.InstancedMesh(drop, toon({ vertexColors: true, emissive: '#FFB020', emissiveIntensity: 0.28 }), MAX_COINS);
     const goo = new Sculpt().ball('#F49AC1', 1.5, [0, 0.1, 0], [1, 0.42, 1], 20).ball('#FBC3DA', 0.5, [0.4, 0.55, 0.3], [1, 0.4, 1], 10).ball('#F49AC1', 0.6, [-0.7, 0.3, -0.5], [1, 0.8, 1], 10)
       .ring(C.coral, 1.65, 0.24, [0, 0.12, 0], [Math.PI / 2, 0, 0], 1, 26).build();
     this.jellies = new THREE.InstancedMesh(goo, toon(), 24);
@@ -134,7 +128,7 @@ export class View {
       const g = new Sculpt().ring(c, r, 0.2 + i * 0.03, [0.12 * (i % 2 ? 1 : -1), 0.3 + i * 0.72, 0], [Math.PI / 2 + 0.12, 0, 0], 1, 18).build();
       this.swirls.push(new THREE.InstancedMesh(g, toon(), 8));
     }
-    for (const m of [this.boxes, this.coins, this.jellies, ...this.swirls]) {
+    for (const m of [this.boxes, this.jellies, ...this.swirls]) {
       m.frustumCulled = false;
       m.castShadow = true;
       m.count = 0;
@@ -223,7 +217,6 @@ export class View {
         if (mine) { this.kick = 1; this.shake = 0.35; }
         break;
       case 'splash': this.fx.burst(k.x, k.y + 0.4, k.z, 24, ['#E9FBFF', '#9BE3EA', C.teal], 9, 1.1, 0.7, { gravity: 13, up: 4 }); s.squashV -= 4; break;
-      case 'coin': this.fx.burst(k.x, k.y + 1.3, k.z, 6, [C.lemon, C.cream], 5, 0.6, 0.4, { star: true }); break;
       case 'guard': s.squashV -= 2; break;
       case 'rescue': this.fx.burst(k.x, k.y + 1, k.z, 26, [C.lilac, C.cream, C.teal], 7, 1, 0.7); if (mine) this.camReady = false; break;
       case 'land':
@@ -510,19 +503,6 @@ export class View {
     }
     this.boxes.count = n;
     this.boxes.instanceMatrix.needsUpdate = true;
-
-    n = 0;
-    for (const c of race.coins) {
-      if (c.wait > 0 || n >= MAX_COINS) continue;
-      const bob = Math.sin(this.time * 4 + c.s * 0.6);
-      o.position.set(c.x, c.y + 1.15 + bob * 0.16, c.z);
-      o.rotation.set(0, this.time * 3 + c.s * 0.25, 0);
-      o.scale.set(1.05 - bob * 0.07, 1.05 + bob * 0.09, 1.05 - bob * 0.07);
-      o.updateMatrix();
-      this.coins.setMatrixAt(n++, o.matrix);
-    }
-    this.coins.count = n;
-    this.coins.instanceMatrix.needsUpdate = true;
 
     n = 0;
     for (const j of race.jellies.slice(0, 24)) {
