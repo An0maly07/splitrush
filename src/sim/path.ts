@@ -20,7 +20,7 @@ export class Path {
 
   constructor(points: Point3[], readonly closed: boolean, spacing: number, halfWidth: number, grass: number) {
     const first = resample(catmullRom(points, closed), closed, spacing);
-    const { points: pts, length, step } = resample(closed ? relax(first.points, 45) : first.points, closed, spacing);
+    const { points: pts, length, step } = resample(closed ? relax(first.points, 70) : first.points, closed, spacing);
     this.length = length;
     this.step = step;
     const n = pts.length;

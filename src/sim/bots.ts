@@ -37,13 +37,13 @@ export class Bot {
     const track = race.track;
     const lead = race.karts.find((k) => !k.bot);
     // Offline bots ease off or push a touch to stay in the player's race.
-    const gap = lead ? clamp((lead.dist - me.dist) / 120, -1, 1) : 0;
+    const gap = lead ? clamp((lead.dist - me.dist) / 170, -1, 1) : 0;
     me.topScale = this.base + gap * this.band;
 
     this.laneT -= dt;
     if (this.laneT <= 0) {
       this.laneT = this.rng.range(1.5, 4);
-      this.lane = this.rng.range(-2.6, 2.6);
+      this.lane = this.rng.range(-4, 4);
     }
     const ahead = 7 + Math.max(0, me.speed) * 0.42;
     const s = me.spot.s + ahead;
@@ -54,9 +54,13 @@ export class Bot {
     // Go for a box when empty-handed, and steer around goo.
     if (!me.item && me.roulette <= 0) {
       const box = race.boxes
-        .filter((b) => b.wait <= 0 && inFront(b.s, me.spot.s, track.length, 45))
+        .filter((b) => b.wait <= 0 && inFront(b.s, me.spot.s, track.length, 60))
         .sort((a, b) => Math.abs(a.l - me.spot.l) - Math.abs(b.l - me.spot.l))[0];
       if (box) off = lerp(off, box.l, 0.85);
+    }
+    for (const b of track.def.boings) {
+      // Some like the trampolines, some steer around them.
+      if (inFront(b.s, me.spot.s, track.length, 24) && Math.abs(b.l - off) < 3.6) off = me.id % 2 ? b.l : b.l + (off >= b.l ? 4.4 : -4.4);
     }
     for (const j of race.jellies) {
       if (inFront(j.s, me.spot.s, track.length, 26) && Math.abs(j.l - off) < 3.2 && this.driftSkill > 0.5) {
@@ -73,7 +77,7 @@ export class Bot {
     let tx = p.x + p.rx * this.want, tz = p.z + p.rz * this.want;
 
     const cut = track.def.shortcut;
-    if (this.cuts && me.item === 'spring' && me.spot.s > cut.from - 6 && me.spot.s < cut.to - 60) {
+    if (this.cuts && (me.item === 'spring' || me.boost > 0.6) && me.spot.s > cut.from - 6 && me.spot.s < cut.to - 60) {
       const c = track.cut.project(me.x, me.z);
       const q = track.cut.at(Math.min(track.cut.length, c.s + 13));
       tx = q.x; tz = q.z;
@@ -87,14 +91,14 @@ export class Bot {
     const bend = this.bend(me, race);
     this.driftWait -= dt;
     if (!this.drifting) {
-      if (Math.abs(bend) > 1 / 62 && me.speed > 21 && me.grounded && this.driftWait <= 0 && Math.sign(bend) === Math.sign(turn) && Math.abs(turn) > 0.35) {
+      if (Math.abs(bend) > 1 / 80 && me.speed > 24 && me.grounded && this.driftWait <= 0 && Math.sign(bend) === Math.sign(turn) && Math.abs(turn) > 0.35) {
         this.driftWait = 1.2;
         if (this.rng.next() < this.driftSkill) this.drifting = true;
       }
     } else {
       const d = me.drift || Math.sign(turn);
       steer = me.drift === 0 ? d : clamp((d * turn - TUNE.driftBase) / TUNE.driftRange, -1, 1) * d;
-      if (d * turn < 0.1 || (me.tier >= 1 && Math.abs(bend) < 1 / 110) || me.tier === 3 || me.speed < 14) {
+      if (d * turn < 0.1 || (me.tier >= 1 && Math.abs(bend) < 1 / 135) || me.tier === 3 || me.speed < 16) {
         this.drifting = false;
         this.driftWait = 0.7;
       }
@@ -102,17 +106,17 @@ export class Bot {
     this.aim = lerp(this.aim, steer, damp(14, dt));
 
     // Tap drift in the air for a trick.
-    const trick = !me.grounded && me.air > 0.18 && !this.drifting && this.driftSkill > 0.5 && mod(me.id + me.lap, 3) !== 0;
+    const trick = !me.grounded && me.air > 0.18 && !this.drifting && me.bounced === 0 && this.driftSkill > 0.5 && mod(me.id + me.lap, 3) !== 0;
 
     return {
       steer: this.aim, throttle: 1, brake: Math.abs(err) > 1.4 && me.speed > 12 ? 1 : 0,
-      drift: this.drifting || trick, item: this.wantsItem(me, race), look: false,
+      drift: this.drifting || trick, item: this.wantsItem(me, race), flip: me.item === 'jelly' && me.place > 3, look: false,
     };
   }
 
   private bend(me: Kart, race: Race) {
     let k = 0;
-    for (let d = 4; d <= 28; d += 4) k += race.track.main.at(mod(me.spot.s + d, race.track.length)).k / 7;
+    for (let d = 5; d <= 35; d += 5) k += race.track.main.at(mod(me.spot.s + d, race.track.length)).k / 7;
     return k;
   }
 
@@ -130,7 +134,7 @@ export class Bot {
       case 'kazoo': return near || race.time > this.useAt + 10;
       case 'bubble': return race.swirls.some((w) => w.target === me.id) || race.time > this.useAt + 5;
       case 'swirl': return me.place > 1;
-      case 'spring': return Math.abs(this.bend(me, race)) < 1 / 90;
+      case 'spring': return Math.abs(this.bend(me, race)) < 1 / 110 && !me.glide;
       default: return true;
     }
   }

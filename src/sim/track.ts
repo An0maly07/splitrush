@@ -1,7 +1,9 @@
 import { clamp, lerp, mod, smooth } from './math';
 import { Path, type Point3 } from './path';
 
-export type Surface = 'road' | 'grass' | 'cut';
+export type Surface = 'road' | 'grass' | 'cut' | 'void';
+
+type Span = { from: number; to: number };
 
 export interface TrackDef {
   id: string;
@@ -13,18 +15,31 @@ export interface TrackDef {
   shortcut: { from: number; to: number; via: Point3[]; halfWidth: number };
   /** Distances along the lap, and lateral offsets where they matter. */
   ramps: { s: number; len: number; h: number }[];
+  /** Rolling bumps in the road. */
+  ripples: (Span & { height: number; wave: number })[];
+  /** A big ramp, then a gap to glide over. */
+  canyon: { s: number; len: number; h: number; land: number };
+  bridges: Span[];
+  tunnel: Span;
+  /** Springy mushrooms set into the road. */
+  boings: { s: number; l: number }[];
   pads: { s: number; l: number }[];
   boxRows: number[];
+  /** Lines of fizz drops, running from offset l to offset m. */
+  coins: { s: number; l: number; m: number; n: number }[];
 }
 
-export const PAD_LEN = 7;
-export const PAD_HALF = 2.1;
+export const PAD_LEN = 8;
+export const PAD_HALF = 2.5;
+export const BOING_RADIUS = 2.7;
 
 /** Where something is relative to the track. */
 export interface Spot {
   s: number;
   l: number;
   y: number;
+  /** Height the road has here, even over a gap. */
+  deck: number;
   surface: Surface;
   /** How far past the edge, and the direction back to the track. */
   out: number;
@@ -56,8 +71,16 @@ export class Track {
         m.hw = Math.max(m.hw, def.halfWidth + 1.8 * (1 - smooth(6, 16, Math.abs(i))));
       }
     }
+    for (const b of def.bridges) {
+      this.main.samples.forEach((m, i) => {
+        const s = i * this.main.step;
+        const on = smooth(b.from - 12, b.from, s) * (1 - smooth(b.to, b.to + 12, s));
+        m.gl = lerp(m.gl, 1.4, on);
+        m.gr = lerp(m.gr, 1.4, on);
+      });
+    }
     const a = this.main.at(def.shortcut.from), b = this.main.at(def.shortcut.to);
-    const lead = 10;
+    const lead = 14;
     this.cut = new Path(
       [
         [a.x, a.y, a.z],
@@ -89,15 +112,37 @@ export class Track {
     return m.hw + (l > 0 ? m.gr : m.gl);
   }
 
+  /** Ramps and ripples on top of the plain road. */
   rampHeight(s: number, l: number) {
-    for (const r of this.def.ramps) {
+    let y = 0;
+    const c = this.def.canyon;
+    for (const r of [...this.def.ramps, c]) {
       const d = mod(s - r.s, this.length);
       if (d < r.len) {
         const hw = this.main.at(s).hw;
-        return r.h * Math.pow(d / r.len, 1.25) * (1 - smooth(hw, hw + 3, Math.abs(l)));
+        y += r.h * Math.pow(d / r.len, r === c ? 1.6 : 1.25) * (1 - smooth(hw, hw + 3, Math.abs(l)));
       }
     }
-    return 0;
+    for (const r of this.def.ripples) {
+      if (s < r.from || s > r.to) continue;
+      const fade = smooth(r.from, r.from + 10, s) * (1 - smooth(r.to - 10, r.to, s));
+      y += r.height * fade * 0.5 * (1 - Math.cos(((s - r.from) / r.wave) * Math.PI * 2));
+    }
+    return y;
+  }
+
+  /** True over the gap in the road. */
+  isGap(s: number) {
+    const c = this.def.canyon;
+    return s > c.s + c.len && s < c.land;
+  }
+
+  onBridge(s: number) {
+    return this.def.bridges.some((b) => s > b.from && s < b.to);
+  }
+
+  boingAt(s: number, l: number) {
+    return this.def.boings.some((b) => Math.hypot(mod(s - b.s + 20, this.length) - 20, l - b.l) < BOING_RADIUS);
   }
 
   /** Height of the main ribbon, ramps included. */
@@ -123,15 +168,17 @@ export class Track {
         const out = inMain ? 0 : Math.max(0, Math.abs(c.l) - half);
         const sign = Math.sign(c.l) || 1;
         return {
-          s, l: m.l, y: inMain ? lerp(mp.y + this.rampHeight(m.s, m.l), cp.y, w) : cp.y,
+          s, l: m.l, y: inMain ? lerp(mp.y + this.rampHeight(m.s, m.l), cp.y, w) : cp.y, deck: cp.y,
           surface: 'cut', out, nx: -cp.rx * sign, nz: -cp.rz * sign, tx: cp.tx, tz: cp.tz,
           hint: inMain ? m.i : Math.round(s / this.main.step),
         };
       }
     }
     const sign = Math.sign(m.l) || 1;
+    const gap = this.isGap(m.s);
     return {
-      s: m.s, l: m.l, y: mp.y + this.rampHeight(m.s, m.l), surface: onRoad ? 'road' : 'grass',
+      s: m.s, l: m.l, y: gap ? mp.y - 60 : mp.y + this.rampHeight(m.s, m.l), deck: mp.y,
+      surface: gap ? 'void' : onRoad || this.onBridge(m.s) ? 'road' : 'grass',
       out: Math.max(0, Math.abs(m.l) - limit), nx: -mp.rx * sign, nz: -mp.rz * sign, tx: mp.tx, tz: mp.tz, hint: m.i,
     };
   }
@@ -178,19 +225,31 @@ export const SPRING_HOLLOW: TrackDef = {
   id: 'spring_hollow',
   name: 'Spring Hollow',
   laps: 3,
-  halfWidth: 8,
-  grass: 6,
+  halfWidth: 11,
+  grass: 8,
   points: [
-    [0, 0, 0], [0, 0, 55], [0, 1, 110], [18, 4, 160], [66, 9, 180], [112, 11, 158], [130, 9, 112],
-    [162, 5, 80], [205, 4, 90], [232, 7, 130], [272, 12, 150], [312, 15, 124], [318, 16, 72], [290, 14, 30],
-    [246, 13, 6], [230, 11, -40], [250, 9, -84], [236, 8, -128], [190, 7, -146], [142, 6, -132],
-    [106, 5, -104], [74, 4, -96], [42, 2, -116], [8, 1, -124], [-16, 0, -98], [-10, 0, -60], [-2, 0, -25],
+    [0, 0, 0], [0, 0, 90], [4, 2, 165], [40, 7, 232], [112, 12, 262], [185, 12, 236], [222, 9, 175],
+    [224, 5, 105], [222, 3, 35], [262, 3, -12], [325, 5, -8], [372, 10, 40], [378, 16, 110], [372, 24, 180],
+    [402, 31, 238], [462, 34, 250], [516, 33, 206], [530, 29, 130], [524, 22, 45], [522, 16, -35],
+    [480, 12, -100], [410, 12, -122], [345, 13, -100], [306, 16, -45], [300, 17, 20], [284, 17, 72],
+    [228, 16, 100], [160, 14, 98], [104, 12, 66], [86, 9, 0], [92, 5, -66], [72, 2, -128], [30, 0, -154],
+    [-8, 0, -122], [-3, 0, -60],
   ],
-  shortcut: { from: 652, to: 850, via: [[277, 16, -14], [272, 16, -48]], halfWidth: 3.4 },
-  ramps: [{ s: 96, len: 9, h: 1.9 }, { s: 588, len: 9, h: 2 }, { s: 938, len: 9, h: 2.1 }],
+  shortcut: { from: 932, to: 1212, via: [[398, 29, 206], [452, 34, 196], [500, 33, 178]], halfWidth: 4.6 },
+  ramps: [{ s: 118, len: 11, h: 2.4 }, { s: 1572, len: 11, h: 2.6 }],
+  ripples: [{ from: 372, to: 474, height: 1, wave: 17 }],
+  canyon: { s: 1276, len: 16, h: 3.4, land: 1354 },
+  bridges: [{ from: 1662, to: 1908 }],
+  tunnel: { from: 822, to: 908 },
+  boings: [{ s: 2062, l: -5 }, { s: 2086, l: 1 }, { s: 2110, l: 6 }],
   pads: [
-    { s: 236, l: -3 }, { s: 392, l: 4 }, { s: 470, l: -4 }, { s: 716, l: -3.5 }, { s: 716, l: 3.5 },
-    { s: 868, l: 3 }, { s: 1062, l: -3 }, { s: 1214, l: 0 },
+    { s: 262, l: -5 }, { s: 500, l: 4 }, { s: 700, l: -5 }, { s: 812, l: 0 }, { s: 1244, l: -5 }, { s: 1244, l: 5 },
+    { s: 1450, l: 5 }, { s: 1640, l: 0 }, { s: 1880, l: -4 }, { s: 2170, l: 6 }, { s: 2330, l: 0 },
   ],
-  boxRows: [205, 505, 800, 1010],
+  boxRows: [205, 640, 1068, 1500, 1950],
+  coins: [
+    { s: 60, l: -5, m: 5, n: 6 }, { s: 300, l: 7, m: 7, n: 5 }, { s: 560, l: -4, m: -8, n: 6 }, { s: 760, l: 4, m: 0, n: 6 },
+    { s: 850, l: 0, m: 0, n: 8 }, { s: 1110, l: -7, m: -7, n: 6 }, { s: 1400, l: -4, m: 6, n: 7 }, { s: 1720, l: 0, m: 0, n: 8 },
+    { s: 1800, l: 6, m: 6, n: 5 }, { s: 2010, l: -6, m: -4, n: 5 }, { s: 2230, l: 8, m: 8, n: 7 },
+  ],
 };

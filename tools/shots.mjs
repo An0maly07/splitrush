@@ -21,7 +21,7 @@ await page.evaluateOnNewDocument(() => {
   window.requestAnimationFrame = (f) => (left-- > 0 ? raf(f) : 0);
 });
 await page.goto(process.env.URL ?? 'http://localhost:5173/', { waitUntil: 'load' });
-await page.waitForFunction('window.rushGame', { timeout: 120000 });
+await page.waitForFunction('window.rushGame', { timeout: 60000, polling: 200 });
 
 const shot = async (name) => { await page.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 80 }); console.log(name); };
 /** Runs the race without drawing, then draws a few frames so the camera settles. */
@@ -62,16 +62,56 @@ const at = async (name, s, sec, setup = '') => {
   if (!want(name)) return;
   await page.evaluate((d, code) => {
     const g = window.rushGame, k = g.race.karts[0], keep = k.dist;
-    k.put(g.track, d, 0); k.speed = 28; k.dist = keep; g.view.cut();
+    k.put(g.track, d, 0); k.speed = 38; k.dist = keep; g.view.cut();
     new Function('g', 'k', code)(g, k);
   }, s, setup);
   await run(sec);
   await shot(name);
 };
-await at('shortcut', 610, 0.2);
-await at('path', 655, 0.1, 'const p = g.track.cut.at(48); k.x = k.px = p.x; k.y = k.py = p.y; k.z = k.pz = p.z; k.dir = k.yaw = k.pyaw = Math.atan2(p.tx, p.tz); k.spot = g.track.locate(k.x, k.z); k.speed = 5;');
-await at('ramp', 576, 0.2);
-await at('items', 470, -9, 'k.shield = 6; const p = g.track.place(491, 3); g.race.jellies.push({ id: 5, ...p, s: 491, l: 3, owner: 3, age: 2 }); const q = g.track.place(488, -3); g.race.swirls.push({ id: 6, x: q.x, y: q.y, z: q.z, px: q.x, pz: q.z, s: 488, l: -3, owner: 0, target: -1, age: 0.5, hint: -1 });');
+await at('shortcut', 905, 0.2);
+await at('path', 940, 0.1, 'const p = g.track.cut.at(60); k.x = k.px = p.x; k.y = k.py = p.y; k.z = k.pz = p.z; k.dir = k.yaw = k.pyaw = Math.atan2(p.tx, p.tz); k.spot = g.track.locate(k.x, k.z); k.speed = 5;');
+await at('ramp', 95, 0.2);
+await at('ripples', 360, 0.3);
+await at('under', 480, 0.2);
+await at('tunnel', 780, 0.2);
+await at('inside', 830, 0.2);
+await at('canyon', 1240, 0.2);
+await at('fly', 1262, 0.7);
+await at('bridge', 1650, 0.4);
+await at('boings', 2030, 0.2);
+await at('valley', 1400, 0.5);
+await at('items', 1020, -9, 'k.shield = 6; const p = g.track.place(1041, 3); g.race.jellies.push({ id: 5, ...p, s: 1041, l: 3, owner: 3, age: 2, fly: 0, from: [0, 0, 0] }); const q = g.track.place(1038, -3); g.race.swirls.push({ id: 6, x: q.x, y: q.y, z: q.z, px: q.x, pz: q.z, s: 1038, l: -3, owner: 0, target: -1, age: 0.5, way: 1 });');
+// Poses worth checking after a physics change: sliding, flying and landing.
+const steer = async (name, s, ticks, code) => {
+  if (!want(name)) return;
+  await page.evaluate((d, n, c) => {
+    const g = window.rushGame, k = g.race.karts[0];
+    g.race.bots.delete(0);
+    k.put(g.track, d, 0); k.speed = 38; g.view.cut();
+    const f = new Function('i', 'k', c), r = g.view.renderer, real = r.render;
+    g.controls.read = () => ({ steer: 0, throttle: 1, brake: 0, drift: false, item: false, flip: false, look: false, ...f(g.i = (g.i ?? 0) + 1, k) });
+    g.i = 0;
+    r.render = () => {};
+    for (let i = 0; i < n; i++) g.tick(1 / 60);
+    r.render = real;
+    g.tick(1 / 60);
+  }, s, ticks, code);
+  await shot(name);
+};
+await steer('drift', 1450, 75, 'return { steer: -0.9, drift: true };');
+await steer('boing', 2040, 38, 'k.x += 0; return { steer: i < 10 ? -0.5 : 0 };');
+await steer('hopping', 1420, 9, 'return { drift: i > 2 };');
+await steer('jump', 100, 48, 'return {};');
+if (want('top')) {
+  await page.evaluate(() => {
+    const v = window.rushGame.view, c = v.camera;
+    c.position.set(260, 520, -330); c.lookAt(260, 0, 40); c.fov = 58; c.far = 4000; c.updateProjectionMatrix();
+    v.scene.fog.near = 5000; v.scene.fog.far = 9000;
+    v.world.group.traverse((o) => { if (o.userData.reach) o.visible = true; });
+    v.renderer.render(v.scene, c);
+  });
+  await shot('top');
+}
 if (want('help')) { await page.evaluate(() => { window.rushGame.setPaused(true); }); await shot('paused'); await page.evaluate(() => window.rushGame.help(true)); await shot('help'); await page.evaluate(() => { window.rushGame.help(false); window.rushGame.setPaused(false); }); }
 if (want('phone')) {
   await page.evaluate(() => document.body.classList.add('touch'));
@@ -86,6 +126,10 @@ if (want('phone')) {
   }
   await page.setViewport({ width: 1120, height: 640 });
 }
-if (want('results')) { await run(110); await page.evaluate(() => window.rushGame.tick(0.05)); await shot('results'); }
+if (want('results')) {
+  await page.evaluate(() => { window.rushGame.race.autopilot(0); });
+  for (let i = 0; i < 12 && await page.evaluate(() => window.rushGame.screen !== 'results'); i++) await run(20);
+  await shot('results');
+}
 if (process.env.EVAL) console.log(JSON.stringify(await page.evaluate(process.env.EVAL)));
 await browser.close();

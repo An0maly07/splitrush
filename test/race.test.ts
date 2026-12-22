@@ -25,7 +25,7 @@ describe('track', () => {
   it('keeps progress continuous along the shortcut', () => {
     let last = -1;
     let hint = -1;
-    for (let s = 6; s < track.cut.length - 6; s += 0.5) {
+    for (let s = 10; s < track.cut.length - 10; s += 0.5) {
       const p = track.cut.at(s);
       const spot = track.locate(p.x, p.z, hint);
       hint = spot.hint;
@@ -33,17 +33,17 @@ describe('track', () => {
       if (last >= 0) expect(Math.abs(spot.s - last)).toBeLessThan(6);
       last = spot.s;
     }
-    expect(last).toBeGreaterThan(SPRING_HOLLOW.shortcut.to - 15);
+    expect(last).toBeGreaterThan(SPRING_HOLLOW.shortcut.to - 30);
   });
 });
 
 describe('race', () => {
   it.each(['easy', 'normal', 'hard'] as const)('bots finish three laps on %s', (difficulty) => {
     const race = new Race(track, { seed: 7, bots: 8, difficulty, players: 0 });
-    const log = run(race, 240);
+    const log = run(race, 290);
     const times = race.karts.map((k) => k.finished);
     const count = (t: string) => log.filter((e) => e.type === t).length;
-    expect(times.every((t) => t > 80 && t < 200)).toBe(true);
+    expect(times.every((t) => t > 120 && t < 260)).toBe(true);
     expect(count('respawn')).toBeLessThan(4);
   });
 
@@ -77,7 +77,7 @@ describe('driving', () => {
   it('pays out bigger boosts for longer drifts', () => {
     const boostAfter = (hold: number) => {
       const k = new Kart(0, false);
-      const flat = { ...track, locate: (x: number, z: number) => ({ s: 0, l: 0, y: 0, surface: 'road', out: 0, nx: 0, nz: 0, tx: 0, tz: 1, hint: 0, x, z }), padAt: () => false, length: 1000 } as unknown as Track;
+      const flat = { ...track, locate: (x: number, z: number) => ({ s: 0, l: 0, y: 0, surface: 'road', deck: 0, out: 0, nx: 0, nz: 0, tx: 0, tz: 1, hint: 0, x, z }), padAt: () => false, boingAt: () => false, def: { canyon: { s: 1e6, len: 1 } }, length: 1000 } as unknown as Track;
       k.spot = flat.locate(0, 0);
       const go = { ...NO_INPUT, throttle: 1 };
       for (let t = 0; t < 4; t += DT) k.step(DT, go, flat, () => {});
@@ -112,7 +112,7 @@ describe('items', () => {
     const race = new Race(track, { seed: 1, bots: 1, difficulty: 'easy' });
     run(race, 4);
     const me = race.karts[0];
-    const goo = () => race.jellies.push({ id: 99, x: me.x, y: me.y, z: me.z, s: me.spot.s, l: me.spot.l, owner: 1, age: 2 });
+    const goo = () => race.jellies.push({ id: 99, x: me.x, y: me.y, z: me.z, s: me.spot.s, l: me.spot.l, owner: 1, age: 2, fly: 0, from: [0, 0, 0] as [number, number, number] });
     me.shield = 5;
     goo();
     expect(run(race, DT).some((e) => e.type === 'blocked')).toBe(true);

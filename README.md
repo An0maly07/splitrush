@@ -26,12 +26,15 @@ After that, every push to `main` goes live by itself.
 | --- | --- | --- | --- |
 | Drive | W or Up | A or right trigger | Automatic |
 | Brake, reverse | S or Down | B or left trigger | |
-| Steer | A, D or Left, Right | Left stick | Left slider |
-| Hop, hold to drift | Space or Shift | Right bumper | Drift |
-| Use item | E or X | X or left bumper | Item |
-| Look behind | C or Q | Y | |
+| Steer | A, D or Left, Right | Left stick or D-pad | Left slider |
+| Hop, hold to drift, trick in the air | Space or Shift | Right bumper | Drift |
+| Use item | E or X | X or left bumper | Tap Item |
+| Throw it the other way | F or Z | D-pad up | Flick Item up |
+| Look behind | Q or C | Y | |
 | Back to the road | R | | |
-| Pause, sound | P or Esc, M | | Pause button |
+| Pause, sound | P or Esc, M | Start | Pause button |
+
+Every key can be changed under **Controls** in the menu. The same screen has two driving aids: staying on the road, and automatic gas.
 
 ## Where things are
 
@@ -41,12 +44,13 @@ After that, every push to `main` goes live by itself.
 | `src/render/` | Everything you see: track, scenery, characters, particles, camera. |
 | `src/audio/` | Sound effects, engine and music, all made in code. |
 | `src/ui/` | Menus, race display, icons, controls and the rhyming caller. |
+| `src/textures/` | Painted surfaces for the road, land, props and characters, made by `tools/textures.py`. |
 | `test/` | Checks that bots finish, items work and drifting pays off. |
 
 Good places to tweak:
 
-- **How driving feels:** `TUNE` at the top of `src/sim/kart.ts`
-- **Track shape, ramps, boost pads and item boxes:** `SPRING_HOLLOW` at the bottom of `src/sim/track.ts`
+- **How driving feels, and how bouncy and floaty it is:** `TUNE` at the top of `src/sim/kart.ts`
+- **Track shape, ramps, bridges, bounce pads, boost pads, coins and item boxes:** `SPRING_HOLLOW` at the bottom of `src/sim/track.ts`
 - **Bot speed:** `SKILL` at the top of `src/sim/bots.ts`
 - **Item odds:** `FRONT` and `BACK` in `src/sim/items.ts`
 
@@ -58,5 +62,7 @@ Good places to tweak:
 | `npm test` | Runs the checks |
 | `npm run build` | Makes the website in `dist/` |
 | `npm run build:single` | Packs the whole game into one HTML file in `dist-single/` |
+
+`python3 tools/textures.py` repaints the textures. It needs `numpy` and `opencv-python-headless`.
 
 Outside assets and their licences are listed in [CREDITS.md](CREDITS.md).

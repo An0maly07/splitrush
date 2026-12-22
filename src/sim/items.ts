@@ -4,10 +4,10 @@ export type ItemId = 'spring' | 'jelly' | 'kazoo' | 'bubble' | 'swirl' | 'copyca
 
 export const ITEMS: Record<ItemId, { name: string; tip: string }> = {
   spring: { name: 'Boing Spring', tip: 'Leap over trouble' },
-  jelly: { name: 'Jelly Splat', tip: 'Drop sticky goo behind you' },
+  jelly: { name: 'Jelly Splat', tip: 'Hold it behind you as a guard, let go to drop it, or lob it ahead' },
   kazoo: { name: 'Kazoo Blast', tip: 'Bonk everyone near you' },
   bubble: { name: 'Bubble Shield', tip: 'Blocks one hit' },
-  swirl: { name: 'Swirlwind', tip: 'Chases the kart ahead' },
+  swirl: { name: 'Swirlwind', tip: 'Chases the kart ahead, or send it backwards' },
   copycat: { name: 'Copycat', tip: "Swipe a rival's item" },
 };
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
@@ -25,10 +25,12 @@ export function rollItem(rng: Rng, place: number, field: number): ItemId {
 }
 
 export interface ItemBox { id: number; x: number; y: number; z: number; s: number; l: number; wait: number }
-export interface Jelly { id: number; x: number; y: number; z: number; s: number; l: number; owner: number; age: number }
-export interface Swirl { id: number; x: number; y: number; z: number; px: number; pz: number; s: number; l: number; owner: number; target: number; age: number; hint: number }
+export interface Jelly { id: number; x: number; y: number; z: number; s: number; l: number; owner: number; age: number; fly: number; from: [number, number, number] }
+export interface Coin { id: number; x: number; y: number; z: number; s: number; wait: number }
+export interface Swirl { id: number; x: number; y: number; z: number; px: number; pz: number; s: number; l: number; owner: number; target: number; age: number; way: 1 | -1 }
 export interface Blast { id: number; owner: number; x: number; y: number; z: number; age: number; hit: Set<number> }
 
-export const BLAST = { radius: 15, time: 0.45 };
-export const SWIRL = { speed: 50, life: 7, radius: 2.3 };
-export const JELLY = { radius: 2.1, life: 45 };
+export const COINS = { max: 10, each: 0.006, drop: 3 };
+export const BLAST = { radius: 18, time: 0.45 };
+export const SWIRL = { speed: 62, life: 7, radius: 2.3 };
+export const JELLY = { radius: 2.2, life: 45, lob: 30, fly: 0.75 };

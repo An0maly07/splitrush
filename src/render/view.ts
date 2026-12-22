@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { BLAST } from '../sim/items';
+import { BLAST, JELLY } from '../sim/items';
 import type { GameEvent, Kart } from '../sim/kart';
 import { angDiff, clamp, damp, lerp } from '../sim/math';
 import type { Race } from '../sim/race';
@@ -26,6 +26,35 @@ interface Seat {
   throwT: number;
   cheer: number;
   yaw: number;
+  /** Springy body height and wheel droop, each with its own speed. */
+  heave: number;
+  heaveV: number;
+  droop: number;
+  droopV: number;
+  long: number;
+  longV: number;
+  balloon: THREE.Group;
+  balloonT: number;
+}
+
+/** Moves a value towards a goal like a weight on a spring, overshooting a little. */
+function spring(x: number, v: number, goal: number, stiff: number, drag: number, dt: number): [number, number] {
+  v += ((goal - x) * stiff - v * drag) * dt;
+  return [x + v * dt, v];
+}
+
+function buildBalloon(color: string) {
+  const s = new Sculpt().use('knit');
+  s.ball(color, 1.9, [0, 6.6, 0], [1, 1.12, 1], 24);
+  for (let i = 0; i < 6; i++) s.ring(C.cream, 1.92, 0.07, [0, 6.6, 0], [0, (i * Math.PI) / 6, 0], [1, 1.12, 1], 36);
+  s.use('paint').lathe(C.lemon, [[0.02, 0], [0.3, 0], [0.18, 0.3], [0.02, 0.32]], { p: [0, 4.2, 0] }, 12);
+  for (const [x, z] of [[0.7, 0.9], [-0.7, 0.9], [0.7, -0.9], [-0.7, -0.9]]) s.tube(C.ink, [[x, 1, z], [x * 0.35, 2.8, z * 0.35], [0, 4.25, 0]], 0.035, 8, 5);
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(s.build(), toon());
+  m.castShadow = true;
+  g.add(m);
+  g.visible = false;
+  return g;
 }
 
 export type Quality = 'high' | 'low';
@@ -34,12 +63,13 @@ export type Shot = 'race' | 'back' | 'garage' | 'finish' | 'intro';
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(68, 1, 0.3, 1400);
+  readonly camera = new THREE.PerspectiveCamera(68, 1, 0.4, 2600);
   private readonly world: World;
   private readonly sun = new THREE.DirectionalLight('#FFF1D0', 2.25);
   private seats: Seat[] = [];
   private readonly fx = new Particles();
   private readonly boxes: THREE.InstancedMesh;
+  private readonly coins: THREE.InstancedMesh;
   private readonly jellies: THREE.InstancedMesh;
   private readonly swirls: THREE.InstancedMesh[] = [];
   private readonly blastRings: THREE.Mesh[] = [];
@@ -49,6 +79,7 @@ export class View {
   private kick = 0;
   private camYaw = 0;
   private camReady = false;
+  private reach = 0;
   private camPos = new THREE.Vector3();
   private sky!: THREE.Object3D;
   private slowFrames = 0;
@@ -59,7 +90,7 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.scene.fog = new THREE.Fog('#CDEBF3', 170, 620);
+    this.scene.fog = new THREE.Fog('#CDEBF3', 230, 950);
     this.scene.add(new THREE.HemisphereLight('#E4F4FF', '#C3E7A6', 1.75));
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -81,7 +112,11 @@ export class View {
       c.fillStyle = C.ink; c.font = '210px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('?', 128, 140);
     });
-    this.boxes = new THREE.InstancedMesh(new RoundedBoxGeometry(1.7, 1.7, 1.7, 3, 0.28), toon({ map: q, emissive: C.lemon, emissiveIntensity: 0.18 }), 64);
+    this.boxes = new THREE.InstancedMesh(new RoundedBoxGeometry(2, 2, 2, 3, 0.32), toon({ map: q, emissive: C.lemon, emissiveIntensity: 0.18 }), 64);
+    // Fizz drops: fat, twinkling drops of lemonade.
+    const drop = new Sculpt().lathe('#FFC93C', [[0.02, -0.62], [0.2, -0.6], [0.37, -0.52], [0.49, -0.37], [0.55, -0.16], [0.53, 0.05], [0.44, 0.27], [0.3, 0.5], [0.16, 0.74], [0.07, 0.92], [0.02, 0.97]], {}, 18)
+      .ball(C.cream, 0.13, [-0.24, 0.02, 0.4], [1, 1.7, 0.5], 8).ball(C.cream, 0.13, [0.24, 0.02, -0.4], [1, 1.7, 0.5], 8).build();
+    this.coins = new THREE.InstancedMesh(drop, toon({ vertexColors: true, emissive: '#FFB020', emissiveIntensity: 0.28 }), 128);
     const goo = new Sculpt().ball('#F49AC1', 1.5, [0, 0.1, 0], [1, 0.42, 1], 20).ball('#FBC3DA', 0.5, [0.4, 0.55, 0.3], [1, 0.4, 1], 10).ball('#F49AC1', 0.6, [-0.7, 0.3, -0.5], [1, 0.8, 1], 10)
       .ring(C.coral, 1.65, 0.24, [0, 0.12, 0], [Math.PI / 2, 0, 0], 1, 26).build();
     this.jellies = new THREE.InstancedMesh(goo, toon(), 24);
@@ -90,7 +125,7 @@ export class View {
       const g = new Sculpt().ring(c, r, 0.2 + i * 0.03, [0.12 * (i % 2 ? 1 : -1), 0.3 + i * 0.72, 0], [Math.PI / 2 + 0.12, 0, 0], 1, 18).build();
       this.swirls.push(new THREE.InstancedMesh(g, toon(), 8));
     }
-    for (const m of [this.boxes, this.jellies, ...this.swirls]) {
+    for (const m of [this.boxes, this.coins, this.jellies, ...this.swirls]) {
       m.frustumCulled = false;
       m.castShadow = true;
       m.count = 0;
@@ -119,7 +154,7 @@ export class View {
   resize() {
     const el = this.renderer.domElement;
     const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.quality === 'high' ? 2 : 1));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.quality === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? 1.5 : 2));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.fx.material.uniforms.uScale.value = h * this.renderer.getPixelRatio() * 0.75;
@@ -127,7 +162,7 @@ export class View {
 
   setRacers(styles: RacerStyle[]) {
     for (const s of this.seats) {
-      this.scene.remove(s.m.root, s.shadow, s.bubble);
+      this.scene.remove(s.m.root, s.shadow, s.bubble, s.balloon);
       s.m.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     }
     this.seats = styles.map((style) => {
@@ -143,8 +178,9 @@ export class View {
         }),
       );
       bubble.visible = false;
-      this.scene.add(m.root, shadow, bubble);
-      return { style, m, shadow, bubble, squash: 0, squashV: 0, roll: 0, hop: 0, hatT: 0, throwT: 0, cheer: 0, yaw: 0 };
+      const balloon = buildBalloon(style.accent);
+      this.scene.add(m.root, shadow, bubble, balloon);
+      return { style, m, shadow, bubble, squash: 0, squashV: 0, roll: 0, hop: 0, hatT: 0, throwT: 0, cheer: 0, yaw: 0, heave: 0, heaveV: 0, droop: 0, droopV: 0, long: 0, longV: 0, balloon, balloonT: 0 };
     });
     this.fx.clear();
     this.camReady = false;
@@ -165,9 +201,28 @@ export class View {
     const mine = e.kart === me;
     const back = { x: k.x - Math.sin(k.yaw) * 1.6, z: k.z - Math.cos(k.yaw) * 1.6 };
     switch (e.type) {
-      case 'hop': s.squashV += 2.4; break;
+      case 'hop': s.squashV += 3.4; break;
+      case 'boing':
+        s.squashV += 9;
+        this.world.boing(k.x, k.z);
+        this.fx.burst(k.x, k.y + 0.4, k.z, 16, [C.lemon, C.coral, C.cream], 9, 1, 0.6, { star: true, gravity: 10 });
+        if (mine) { this.kick = 0.4; this.shake = Math.max(this.shake, 0.2); }
+        break;
+      case 'launch':
+        s.squashV += 7;
+        this.fx.burst(back.x, k.y + 0.4, back.z, 30, [C.cream, C.green, C.lemon], 11, 1.1, 0.7, { star: true });
+        if (mine) { this.kick = 1; this.shake = 0.35; }
+        break;
+      case 'bounce':
+        s.squashV -= clamp((e.power ?? 8) * 0.5, 4, 9);
+        this.fx.burst(k.x, k.y + 0.2, k.z, 8, [C.cream, C.lemon], 6, 0.8, 0.4);
+        break;
+      case 'coin': this.fx.burst(k.x, k.y + 1.3, k.z, 6, [C.lemon, C.cream], 5, 0.6, 0.4, { star: true }); break;
+      case 'guard': s.squashV -= 2; break;
+      case 'rescue': this.fx.burst(k.x, k.y + 1, k.z, 26, [C.lilac, C.cream, C.teal], 7, 1, 0.7); if (mine) this.camReady = false; break;
       case 'land':
-        s.squashV -= clamp((e.power ?? 5) * 0.55, 2, 7);
+        s.squashV -= clamp((e.power ?? 5) * 0.6, 3, 10);
+        s.heaveV -= clamp((e.power ?? 5) * 0.25, 1, 4);
         this.fx.burst(k.x, k.y + 0.2, k.z, 10, [C.cream, '#E8DDF8'], 5, 0.9, 0.5);
         if (mine) this.shake = Math.max(this.shake, 0.25);
         break;
@@ -235,7 +290,7 @@ export class View {
     const snap = 96 / 2048 * 8;
     this.sun.target.position.set(Math.round(root.x / snap) * snap, root.y, Math.round(root.z / snap) * snap);
     this.sun.position.copy(this.sun.target.position).add(new THREE.Vector3(48, 78, -34));
-    this.world.update(this.time);
+    this.world.update(this.time, dt, this.camera.position, this.quality === 'high' ? 1 : 0.6);
     this.fx.update(dt);
     this.sky.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
@@ -265,21 +320,35 @@ export class View {
     const rate = damp(k.grounded ? 18 : 7, dt);
     root.rotation.x = s.m.root.userData.pitch = lerp(root.userData.pitch ?? 0, pitch, rate);
 
-    // Springy body: squash and stretch with a bit of overshoot.
-    s.squashV += (-s.squash * 190 - s.squashV * 11) * dt;
-    s.squash = clamp(s.squash + s.squashV * dt, -0.34, 0.34);
-    const idle = Math.abs(k.speed) < 1 ? Math.sin(this.time * 19 + k.id) * 0.006 : Math.sin(this.time * 34 + k.id) * 0.004;
+    // Springy body: long and thin while flying, flat and wide on impact, with overshoot.
+    const flying = k.grounded ? 0 : clamp(k.vy * 0.022, -0.12, 0.26);
+    [s.squash, s.squashV] = spring(s.squash, s.squashV, flying, 170, 8.5, dt);
+    s.squash = clamp(s.squash, -0.42, 0.45);
+    [s.long, s.longV] = spring(s.long, s.longV, k.boost > 0 ? 0.24 : k.speed < 0 ? 0 : 0, 120, 9, dt);
+    [s.heave, s.heaveV] = spring(s.heave, s.heaveV, k.grounded ? 0 : 0.12, 210, 10, dt);
+    s.heave = clamp(s.heave, -0.24, 0.4);
+    [s.droop, s.droopV] = spring(s.droop, s.droopV, k.grounded ? 0 : 1, 150, 9, dt);
+    s.droop = clamp(s.droop, -0.35, 1.5);
+    const idle = Math.abs(k.speed) < 1 ? Math.sin(this.time * 19 + k.id) * 0.014 : Math.sin(this.time * 34 + k.id) * 0.006;
     const q = s.squash + idle;
-    body.scale.set(1 - q * 0.45, 1 + q, 1 - q * 0.45);
-    s.roll = lerp(s.roll, k.steer * 0.1 + k.drift * 0.13, damp(8, dt));
-    body.rotation.set(k.boost > 0 ? -0.1 : 0, 0, -s.roll);
-    body.position.y = 0;
+    const thin = 1 / Math.sqrt(Math.max(0.5, 1 + q));
+    body.scale.set(thin * (1 - s.long * 0.35), 1 + q, thin * (1 + s.long));
+    s.roll = lerp(s.roll, k.steer * 0.17 + k.drift * 0.2, damp(9, dt));
+    // The back end drops and the nose lifts under a boost, like a startled cat.
+    body.rotation.set(-s.long * 0.5, 0, -s.roll);
+    body.position.y = s.heave;
 
     for (const w of wheels) {
-      if (w.front) w.pivot.rotation.y = -k.steer * 0.42 + k.slide * 0.7;
+      const side = Math.sign(w.pivot.position.x);
+      w.pivot.rotation.y = w.front ? -k.steer * 0.46 + k.slide * 0.7 : 0;
+      // Wheels dangle and splay out in the air, then tuck back on landing.
+      w.pivot.rotation.z = side * s.droop * 0.42 + (k.grounded ? side * Math.max(0, -s.squash) * 0.9 : 0);
+      w.pivot.position.y = 0.44 - s.droop * 0.26 + Math.sin(this.time * 23 + (w.front ? 0 : 2) + side) * 0.012 * Math.min(1, v / 20);
       w.spin.rotation.x += (k.speed / 0.47) * dt;
-      const wob = 1 + Math.sin(this.time * 30) * 0.03 * Math.min(1, v / 20);
-      w.pivot.scale.x = (w.front ? 0.92 : 1.05) * wob * (1 + Math.abs(k.steer) * 0.12);
+      const wob = 1 + Math.sin(this.time * 30) * 0.04 * Math.min(1, v / 25);
+      const size = w.front ? 0.92 : 1.05;
+      const oval = 1 + clamp(-s.squash * 0.5, -0.1, 0.2);
+      w.pivot.scale.set(size * wob * (1 + Math.abs(k.steer) * 0.12), size / oval, size * oval * (1 + s.long * 0.5));
     }
 
     // The driver.
@@ -287,7 +356,8 @@ export class View {
     s.throwT = Math.max(0, s.throwT - dt);
     const happy = s.cheer > 0;
     const jig = happy ? Math.abs(Math.sin(this.time * 9)) : 0;
-    driver.position.y = 0.62 + jig * 0.4;
+    driver.position.y = 0.62 + jig * 0.4 + s.heave * 0.8 + Math.max(0, s.squash) * 0.35;
+    driver.scale.set(1 - s.squash * 0.2, 1 + s.squash * 0.45, 1 - s.squash * 0.2);
     driver.rotation.set(k.boost > 0 ? 0.16 : 0, happy ? Math.sin(this.time * 4.5) * 0.5 : 0, -k.steer * 0.14 - k.drift * 0.2);
     heads.forEach((h, i) => {
       const sulk = race.time > 0 && k.finished && k.place > 4 && !happy;
@@ -298,7 +368,7 @@ export class View {
       );
     });
     arms.forEach((a, i) => {
-      const up = happy ? -1.9 - Math.sin(this.time * 14 + i) * 0.4 : i === 0 && s.throwT > 0 ? -2.2 * (s.throwT / 0.4) : k.spin > 0 ? -1.6 : 0;
+      const up = happy ? -1.9 - Math.sin(this.time * 14 + i) * 0.4 : i === 0 && s.throwT > 0 ? -2.2 * (s.throwT / 0.4) : k.spin > 0 ? -1.6 : (k.glide || k.trick) && !k.grounded ? -2 + Math.sin(this.time * 18 + i) * 0.25 : 0;
       a.rotation.set(up, 0, (i ? -1 : 1) * k.steer * -0.18);
     });
     if (neck) {
@@ -317,7 +387,18 @@ export class View {
     s.shadow.position.set(x, ground + 0.09, z);
     const ahead = this.track.height(k.spot.s + 0.8, k.spot.l), behind = this.track.height(k.spot.s - 0.8, k.spot.l);
     s.shadow.rotation.set(-Math.PI / 2 - (k.spot.surface === 'cut' ? 0 : Math.atan2(ahead - behind, 1.6)), heading, 0);
+    s.shadow.visible = k.spot.surface !== 'void';
     const h = Math.max(0, y - ground);
+    // A balloon pops up over the canyon and carries the kart across.
+    s.balloonT = clamp(s.balloonT + (k.glide ? dt * 3.2 : -dt * 4), 0, 1);
+    const puff = s.balloonT;
+    s.balloon.visible = puff > 0;
+    if (puff > 0) {
+      const over = 1 + 1.7 * (puff - 1) ** 3 + 0.7 * (puff - 1) ** 2;
+      s.balloon.position.set(x, y, z);
+      s.balloon.rotation.set(Math.sin(this.time * 2.6) * 0.07 - 0.12, heading, Math.sin(this.time * 2.1) * 0.1);
+      s.balloon.scale.set(over, k.glide ? over : over * 1.2, over);
+    }
     s.shadow.scale.setScalar(clamp(1.1 - h * 0.08, 0.5, 1.1));
     s.bubble.visible = k.shield > 0 && (k.shield > 1.5 || Math.sin(this.time * 22) > 0);
     s.bubble.position.set(x, y + 1.15, z);
@@ -326,9 +407,18 @@ export class View {
     const lens = this.camera.position.distanceTo(root.position);
     const inked = lens < (this.quality === 'high' ? 60 : 22);
     for (const o of s.m.outlines) o.visible = inked;
-    root.visible = lens > 2.6;
+    root.visible = lens > 2.6 && !this.blocks(root.position, lens);
 
     this.trails(k, x, y, z, heading - k.slide, dt);
+  }
+
+  /** Is this kart between the lens and the player's kart? */
+  private blocks(p: THREE.Vector3, lens: number) {
+    const c = this.camera.position, mine = uniforms.uPlayer.value;
+    const far = c.distanceTo(mine);
+    if (lens > far * 0.8) return false;
+    const dot = ((p.x - c.x) * (mine.x - c.x) + (p.z - c.z) * (mine.z - c.z)) / (far * Math.max(0.1, lens));
+    return dot > 0 && lens * Math.sqrt(Math.max(0, 1 - dot * dot)) < 1.7;
   }
 
   private trails(k: Kart, x: number, y: number, z: number, yaw: number, dt: number) {
@@ -343,7 +433,7 @@ export class View {
         this.fx.emit(a, y + 0.2, b, -fx * 4 + r(), 2 + Math.random() * 4, -fz * 4 + r(), k.tier ? SPARK[k.tier] : '#EDE6FA', k.tier ? 0.42 + k.tier * 0.1 : 0.7, 0.35, { gravity: 14, star: k.tier > 0 });
       }
     }
-    if (k.boost > 0 && often(70)) {
+    if (k.boost > 0 && often(80)) {
       const [a, b] = at((Math.random() < 0.5 ? -1 : 1) * 0.35, 1.7);
       this.fx.emit(a, y + 0.75, b, -fx * 5, 0.6, -fz * 5, Math.random() < 0.5 ? C.tangerine : C.lemon, 0.5, 0.24);
     }
@@ -374,16 +464,43 @@ export class View {
     this.boxes.count = n;
     this.boxes.instanceMatrix.needsUpdate = true;
 
-    race.jellies.forEach((j, i) => {
-      const pop = Math.min(1, j.age * 5);
-      const w = Math.sin(this.time * 7 + j.id) * 0.07;
-      o.position.set(j.x, j.y + 0.05, j.z);
-      o.rotation.set(0, j.id, 0);
-      o.scale.set(pop * (1 + w), pop * (1 - w * 1.5), pop * (1 + w));
+    n = 0;
+    for (const c of race.coins) {
+      if (c.wait > 0 || n >= 128) continue;
+      const bob = Math.sin(this.time * 4 + c.s * 0.6);
+      o.position.set(c.x, c.y + 1.15 + bob * 0.16, c.z);
+      o.rotation.set(0, this.time * 3 + c.s * 0.25, 0);
+      o.scale.set(1.05 - bob * 0.07, 1.05 + bob * 0.09, 1.05 - bob * 0.07);
       o.updateMatrix();
-      this.jellies.setMatrixAt(i, o.matrix);
+      this.coins.setMatrixAt(n++, o.matrix);
+    }
+    this.coins.count = n;
+    this.coins.instanceMatrix.needsUpdate = true;
+
+    n = 0;
+    for (const j of race.jellies.slice(0, 24)) {
+      const pop = Math.min(1, j.age * 5 + (j.fly > 0 ? 0.6 : 0));
+      const w = Math.sin(this.time * 7 + j.id) * 0.07;
+      // Lobbed goo sails over in a high arc.
+      const t = clamp(j.fly / JELLY.fly, 0, 1);
+      o.position.set(lerp(j.x, j.from[0], t), lerp(j.y + 0.05, j.from[1], t) + Math.sin(t * Math.PI) * 7, lerp(j.z, j.from[2], t));
+      o.rotation.set(t * 9, j.id, 0);
+      o.scale.set(pop * (1 + w), pop * (1 - w * 1.5) * (1 + t), pop * (1 + w));
+      o.updateMatrix();
+      this.jellies.setMatrixAt(n++, o.matrix);
+    }
+    // Goo held behind a kart as a guard.
+    race.karts.forEach((k, i) => {
+      if (!k.guard || n >= 24) return;
+      const at = this.seats[i].m.root.position, yaw = this.seats[i].yaw - k.slide;
+      const w = Math.sin(this.time * 11 + i) * 0.09;
+      o.position.set(at.x - Math.sin(yaw) * 2.5, at.y + 0.12, at.z - Math.cos(yaw) * 2.5);
+      o.rotation.set(0, yaw, 0);
+      o.scale.set(0.46 * (1 + w), 0.6 * (1 - w), 0.46 * (1 + w));
+      o.updateMatrix();
+      this.jellies.setMatrixAt(n++, o.matrix);
     });
-    this.jellies.count = race.jellies.length;
+    this.jellies.count = n;
     this.jellies.instanceMatrix.needsUpdate = true;
 
     const live = race.swirls.slice(0, 8);
@@ -433,7 +550,9 @@ export class View {
     } else if (shot === 'finish') {
       const a = seat.yaw + 2.6 + this.time * 0.22;
       want.set(p.x + Math.sin(a) * 6.5, p.y + 2.4, p.z + Math.cos(a) * 6.5);
-      look.set(p.x, p.y + 1.3, p.z);
+      // Leave the right side of a wide screen free for the results.
+      const side = cam.aspect > 1.25 ? 1.9 : 0;
+      look.set(p.x + Math.cos(a) * side, p.y + 1.3, p.z - Math.sin(a) * side);
       fov = 56;
     } else if (shot === 'intro') {
       const t = clamp((race.time + 3.6) / 1.5, 0, 1);
@@ -450,18 +569,22 @@ export class View {
       this.camYaw += angDiff(target, this.camYaw) * damp(6.5, dt);
       const flip = shot === 'back' ? Math.PI : 0;
       const a = this.camYaw + flip;
-      const fast = clamp(k.speed / 30, 0, 1.4);
-      const d = (6.3 - this.kick * 0.9) * tall;
-      want.set(p.x - Math.sin(a) * d, p.y + 3.25 * tall, p.z - Math.cos(a) * d);
-      look.set(p.x + Math.sin(a) * 5.5, p.y + 1.35, p.z + Math.cos(a) * 5.5);
-      fov = 64 + fast * 11 + (k.boost > 0 ? 8 : 0) + this.kick * 7;
+      const fast = clamp(k.speed / 40, 0, 1.35);
+      this.reach = lerp(this.reach, k.glide ? 2.6 : k.grounded ? 0 : 0.6, damp(3, dt));
+      const d = (6.7 - this.kick * 0.9 + this.reach) * tall;
+      want.set(p.x - Math.sin(a) * d, p.y + (3.35 + this.reach * 0.5) * tall, p.z - Math.cos(a) * d);
+      // Look a little into the bend, so its exit comes into view sooner.
+      const peek = shot === 'race' ? -k.steer * 0.05 - k.drift * 0.06 : 0;
+      look.set(p.x + Math.sin(a + peek) * 7, lerp(this.camPos.y - 3.35 * tall, p.y, 0.55) + 1.45, p.z + Math.cos(a + peek) * 7);
+      if (!this.camReady) look.y = p.y + 1.45;
+      fov = 63 + fast * 11 + (k.boost > 0 ? 9 : 0) + this.kick * 7;
     }
 
     if (!this.camReady || shot !== 'race') this.camPos.copy(want);
     else {
       this.camPos.x = want.x;
       this.camPos.z = want.z;
-      this.camPos.y = lerp(this.camPos.y, want.y, damp(9, dt));
+      this.camPos.y = lerp(this.camPos.y, want.y, damp(k.grounded ? 10 : 5.5, dt));
     }
     if (shot === 'race') this.camReady = true;
     const floor = this.track.locate(this.camPos.x, this.camPos.z, k.spot.hint);

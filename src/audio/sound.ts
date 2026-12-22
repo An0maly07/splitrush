@@ -147,6 +147,15 @@ export class Sound {
     if (v < 0.04) return;
     switch (e.type) {
       case 'hop': if (mine) this.tone(260, 0.14, 'triangle', 0.2, { to: 460 }); break;
+      case 'boing': this.boing(170, 0.42 * v); this.tone(340, 0.5, 'sine', 0.2 * v, { to: 1250, wobble: 0.18 }); break;
+      case 'launch':
+        this.whoosh(v);
+        [392, 523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.2, 'triangle', 0.15 * v, { at: this.ctx!.currentTime + i * 0.06 }));
+        break;
+      case 'bounce': this.boing(150, 0.2 * v); break;
+      case 'coin': if (mine) { this.tone(1319, 0.09, 'triangle', 0.16); this.tone(1976, 0.24, 'triangle', 0.15, { at: this.ctx.currentTime + 0.07 }); } break;
+      case 'guard': if (mine) this.tone(300, 0.16, 'sine', 0.3, { to: 180, wobble: 0.12 }); break;
+      case 'rescue': this.tone(300, 0.7, 'sine', 0.3 * v, { to: 1100, wobble: 0.05 }); break;
       case 'land': this.tone(150, 0.16, 'sine', 0.4 * v, { to: 60 }); break;
       case 'trick': this.tone(500, 0.3, 'triangle', 0.22 * v, { to: 1500, wobble: 0.05 }); break;
       case 'driftTier': if (mine) { this.tone([0, 660, 880, 1175][e.tier], 0.2, 'triangle', 0.26); this.tone([0, 990, 1320, 1760][e.tier], 0.22, 'sine', 0.14); } break;
@@ -212,7 +221,7 @@ export class Sound {
       src.start();
       this.skid = { gain: sg, filter: f };
     }
-    const r = clamp(Math.abs(speed) / 30, 0, 1.4);
+    const r = clamp(Math.abs(speed) / 40, 0, 1.4);
     const e = this.engine;
     e.osc.frequency.setTargetAtTime(58 + r * 88 + (boost ? 25 : 0), t, 0.05);
     e.sub.frequency.setTargetAtTime(116 + r * 176 + (boost ? 50 : 0), t, 0.05);

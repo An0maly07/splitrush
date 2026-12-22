@@ -25,6 +25,7 @@
         <button id="go" class="big">Race Spring Hollow</button>
         <div class="row">
           <button id="how" class="soft">How to play</button>
+          <button id="setup" class="soft">Controls</button>
           <button id="sound" class="soft" aria-pressed="true">Sound on</button>
         </div>
       </div>
@@ -38,6 +39,8 @@
       <button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="2" /><rect x="14" y="4" width="5" height="16" rx="2" /></svg></button>
       <svg id="map" viewBox="-8 -8 116 116" aria-hidden="true"></svg>
       <div id="big"></div>
+      <div id="fizz"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2c6 8 10 13 10 18a10 10 0 0 1-20 0C6 15 10 10 16 2Z" fill="#FFD93D" stroke="#2B2D6E" stroke-width="3"/><path d="M11 20c0 3 2 5 5 5" fill="none" stroke="#FFF8E7" stroke-width="3" stroke-linecap="round"/></svg><b>0</b></div>
+      <p id="hint"></p>
       <p id="caller"></p>
       <p id="wrong">Turn around</p>
       <div id="touch">
@@ -57,7 +60,16 @@
     <section id="paused" class="sheet"><div class="panel">
       <h2>Paused</h2>
       <button id="resume" class="big">Keep racing</button>
-      <div class="row"><button id="restart" class="soft">Restart</button><button id="quit" class="soft">Leave race</button></div>
+      <div class="row"><button id="restart" class="soft">Restart</button><button id="setup2" class="soft">Controls</button><button id="quit" class="soft">Leave</button></div>
+    </div></section>
+
+    <section id="controls" class="sheet"><div class="panel">
+      <h2>Controls</h2>
+      <label class="switch"><input type="checkbox" id="optRoad" /><span>Help me stay on the road</span></label>
+      <label class="switch"><input type="checkbox" id="optGas" /><span>Accelerate for me</span></label>
+      <p id="bindNote">Pick a key to change it.</p>
+      <div id="binds"></div>
+      <div class="row"><button id="bindReset" class="soft">Reset keys</button><button id="setupClose" class="big">Done</button></div>
     </div></section>
 
     <section id="help" class="sheet"><div class="panel">

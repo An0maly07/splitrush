@@ -5,6 +5,7 @@ import './ui/style.css';
 import { Sound } from './audio/sound';
 import { RACERS, type RacerStyle } from './render/racers';
 import { View, type Shot } from './render/view';
+import { loadPaint } from './render/toon';
 import { minimapPath } from './render/world';
 import type { Difficulty } from './sim/bots';
 import { ITEMS, ITEM_IDS } from './sim/items';
@@ -12,7 +13,10 @@ import type { GameEvent, Input } from './sim/kart';
 import { angDiff } from './sim/math';
 import { DT, Race } from './sim/race';
 import { SPRING_HOLLOW, Track } from './sim/track';
+import { stayOnRoad } from './ui/assist';
+import { ACTIONS, ACTION_IDS, bind, defaults, keyName, loadBindings, type Action } from './ui/bindings';
 import { say } from './ui/caller';
+import { Hints } from './ui/hints';
 import { FACES, ITEM_ICONS } from './ui/icons';
 import { Controls } from './ui/input';
 
@@ -30,7 +34,11 @@ const ME = 0;
 class Game {
   private readonly track = new Track(SPRING_HOLLOW);
   private readonly view = new View($<HTMLCanvasElement>('game'), this.track);
-  private readonly controls = new Controls();
+  private readonly controls = new Controls(loadBindings(store.get('keys')));
+  private readonly hints = new Hints(store.get('hints'), (v) => store.set('hints', v));
+  private stay = store.get('stay') === '1';
+  private hintText = '';
+  private coins = -1;
   private readonly sound = new Sound();
   private readonly dots: SVGCircleElement[] = [];
   private readonly map = minimapPath(this.track);
@@ -52,6 +60,7 @@ class Game {
     this.view.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.sound.setMuted(store.get('muted') === '1');
     this.buildMenu();
+    this.buildSetup();
     this.buildMap();
     this.controls.onKey = (c) => this.key(c);
     addEventListener('resize', () => this.view.resize());
@@ -95,6 +104,7 @@ class Game {
     this.sound.unlock();
     this.setRace(7);
     this.finishT = this.wrongT = 0;
+    this.coins = -1;
     this.hudPlace = 0;
     this.hudItem = this.tableKey = '';
     this.dots.forEach((d, i) => d.setAttribute('fill', this.field[i].kart));
@@ -112,13 +122,87 @@ class Game {
   }
 
   private key(code: string) {
-    if (code === 'Escape' && document.body.classList.contains('help')) return this.help(false);
-    if (code === 'KeyM') this.toggleSound();
-    if (code === 'Escape' || code === 'KeyP') {
-      if (this.screen === 'race' && !this.race.karts[ME].finished) this.setPaused(true);
-      else if (this.screen === 'paused') this.setPaused(false);
+    const { controls } = this;
+    if (code === 'Escape') {
+      if (document.body.classList.contains('setup')) return this.setup(false);
+      if (document.body.classList.contains('help')) return this.help(false);
     }
-    if (code === 'KeyR' && this.screen === 'race' && this.race.time > 0) this.race.respawn(this.race.karts[ME]);
+    if (controls.is('mute', code)) this.toggleSound();
+    if (controls.is('pause', code)) this.pauseKey();
+    if (controls.is('reset', code) && this.screen === 'race' && this.race.time > 0) this.race.respawn(this.race.karts[ME]);
+  }
+
+  private pauseKey() {
+    if (this.screen === 'race' && !this.race.karts[ME].finished) this.setPaused(true);
+    else if (this.screen === 'paused') this.setPaused(false);
+  }
+
+  /** Start and A on a gamepad work the menus too. */
+  private padMenus() {
+    const start = this.controls.padPressed(9), a = this.controls.padPressed(0);
+    if (start) this.pauseKey();
+    if (!a) return;
+    if (this.screen === 'paused') this.setPaused(false);
+    else if (this.screen === 'menu' || this.screen === 'results') this.start();
+  }
+
+  private setup(on: boolean) {
+    this.controls.capture = null;
+    document.body.classList.toggle('setup', on);
+    if (on) { this.paintBinds(); $('controls').scrollTop = 0; $('setupClose').focus({ preventScroll: true }); }
+  }
+
+  private buildSetup() {
+    const road = $<HTMLInputElement>('optRoad'), gas = $<HTMLInputElement>('optGas');
+    road.checked = this.stay;
+    gas.checked = this.controls.autoGas = store.get('autogas') === '1';
+    road.addEventListener('change', () => { this.stay = road.checked; store.set('stay', road.checked ? '1' : '0'); });
+    gas.addEventListener('change', () => { this.controls.autoGas = gas.checked; store.set('autogas', gas.checked ? '1' : '0'); });
+    $('setup').addEventListener('click', () => this.setup(true));
+    $('setup2').addEventListener('click', () => this.setup(true));
+    $('setupClose').addEventListener('click', () => this.setup(false));
+    $('bindReset').addEventListener('click', () => this.saveBinds(defaults()));
+    $('binds').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-a]');
+      if (!b) return;
+      this.paintBinds();
+      const again = $('binds').querySelector<HTMLElement>(`[data-a="${b.dataset.a}"][data-i="${b.dataset.i}"]`)!;
+      again.textContent = 'Press…';
+      again.className = 'wait';
+      $('bindNote').textContent = 'Press the new key now.';
+      this.controls.capture = (code) => {
+        bind(this.controls.bindings, b.dataset.a as Action, b.dataset.i === '1' ? 1 : 0, code);
+        this.saveBinds(this.controls.bindings);
+      };
+    });
+  }
+
+  private saveBinds(b: typeof this.controls.bindings) {
+    this.controls.bindings = b;
+    this.controls.capture = null;
+    store.set('keys', JSON.stringify(b));
+    this.paintBinds();
+  }
+
+  private paintBinds() {
+    const b = this.controls.bindings;
+    const lost = ACTION_IDS.filter((a) => a !== 'mute' && a !== 'reset' && !b[a][0] && !b[a][1]);
+    $('bindNote').textContent = lost.length ? `No key set for: ${lost.map((a) => ACTIONS[a][0].toLowerCase()).join(', ')}.` : 'Pick a key to change it. Gamepads work too.';
+    $('binds').replaceChildren(...ACTION_IDS.map((a) => {
+      const row = document.createElement('div');
+      const name = document.createElement('span');
+      name.textContent = ACTIONS[a][0];
+      row.append(name, ...[0, 1].map((i) => {
+        const k = document.createElement('button');
+        k.dataset.a = a;
+        k.dataset.i = String(i);
+        k.textContent = keyName(b[a][i]);
+        k.className = b[a][i] ? '' : 'none';
+        k.setAttribute('aria-label', `${ACTIONS[a][0]}, key ${i + 1}: ${keyName(b[a][i])}`);
+        return k;
+      }));
+      return row;
+    }));
   }
 
   private toggleSound() {
@@ -133,6 +217,8 @@ class Game {
   }
 
   private help(on: boolean) {
+    const b = this.controls.bindings;
+    $('keys').innerHTML = ACTION_IDS.map((a) => `<dt>${b[a].filter(Boolean).map((k) => keyName(k).replace(/[<&]/g, '')).join(' or ')}</dt><dd>${ACTIONS[a][0]}</dd>`).join('');
     document.body.classList.toggle('help', on);
     if (on) { $('helpClose').focus({ preventScroll: true }); $('help').scrollTop = 0; }
   }
@@ -169,9 +255,16 @@ class Game {
     on('how', () => this.help(true));
     on('helpClose', () => this.help(false));
     $('pauseBtn').addEventListener('click', () => !this.race.karts[ME].finished && this.setPaused(true));
-    const keys = [['Arrows or WASD', 'Drive and steer'], ['Space or Shift', 'Hop, hold to drift'], ['E or X', 'Use your item'], ['C or Q', 'Look behind'], ['R', 'Back to the road'], ['P or Esc', 'Pause'], ['M', 'Sound on or off']];
-    $('keys').innerHTML = keys.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
-    const tips = ['Hold drift while turning. Sparks go teal, tangerine, then lilac. Let go for a bigger boost each time.', 'Press drift in the air for a trick, and land with a boost.', 'Start holding the gas just as the countdown reaches 1.', 'Tuck in behind a kart to catch its slipstream.', 'Look for the sandy shortcut after the second ramp. It pays off if you are boosting.'];
+    const tips = [
+      'Hold drift while turning. Sparks go teal, tangerine, then lilac. Let go for a bigger boost each time.',
+      'Tap drift in the air for a trick, and land with a boost.',
+      'Karts bounce when they land hard. Hold drift as you touch down to stick the landing and slide.',
+      'Tap the brake in a bend to tuck the nose in.',
+      'Start holding the gas just as the countdown reaches 1.',
+      'Fizz drops raise your top speed, up to 10. A bonk costs you 3.',
+      'Tuck in behind a kart to catch its slipstream.',
+      'The sandy shortcut after the log tunnel is slow going, unless you are boosting.',
+    ];
     $('tips').innerHTML = tips.map((t) => `<li>${t}</li>`).join('');
     $('itemList').innerHTML = ITEM_IDS.map((i) => `<li>${ITEM_ICONS[i]}<span>${ITEMS[i].name}: ${ITEMS[i].tip.toLowerCase()}</span></li>`).join('');
   }
@@ -179,7 +272,7 @@ class Game {
   private buildMap() {
     const svg = $('map');
     const [a, b] = [this.track.main.at(0), this.track.main.at(0)];
-    const p = this.map.map(a.x + a.rx * 14, a.z + a.rz * 14), q = this.map.map(b.x - b.rx * 14, b.z - b.rz * 14);
+    const p = this.map.map(a.x + a.rx * 30, a.z + a.rz * 30), q = this.map.map(b.x - b.rx * 30, b.z - b.rz * 30);
     svg.innerHTML = `<path d="${this.map.d}" stroke="#2B2D6E" stroke-width="13"/><path d="${this.map.d}" stroke="#FFF8E7" stroke-width="7"/><path d="M${p}L${q}" stroke="#FF6B6B" stroke-width="4"/>`;
     for (let i = 7; i >= 0; i--) {
       const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -202,9 +295,11 @@ class Game {
   };
 
   tick(dt: number) {
+    this.padMenus();
     const running = this.screen === 'race' || this.screen === 'results';
     if (running) {
-      const input = this.controls.read(dt, this.race.time >= 0);
+      const input = this.controls.read(this.race.time >= 0);
+      if (this.stay) input.steer = stayOnRoad(this.race.karts[ME], this.track, input.steer);
       this.acc += dt;
       const inputs = new Map<number, Input>([[ME, input]]);
       while (this.acc >= DT) {
@@ -235,7 +330,11 @@ class Game {
       return Math.max(0, 1 - Math.hypot(k.x - me.x, k.z - me.z) / 45);
     });
     if (e.type === 'count') return this.shout(e.n === 0 ? 'Rush!' : String(e.n));
+    if (e.type === 'bump' && e.other === ME) this.controls.rumble(0.4, 90);
     if (e.kart !== ME) return;
+    if (e.type === 'useItem') this.hints.used();
+    const buzz = { hit: 1, wall: 0.7, land: 0.4, boing: 0.6, launch: 0.8, driftBoost: 0.5, pad: 0.5, bump: 0.4 }[e.type as string];
+    if (buzz) this.controls.rumble(buzz, 60 + buzz * 160);
     if (e.type === 'lap') {
       const final = e.lap === this.race.laps;
       this.shout(final ? 'Final lap!' : `Lap ${e.lap}`);
@@ -243,6 +342,8 @@ class Game {
     } else if (e.type === 'startBoost') this.call('Perfect start!', 2);
     else if (e.type === 'startStall') this.call('Too many revs! The engine flooded.', 2.5);
     else if (e.type === 'hit') this.call(say('hit'));
+    else if (e.type === 'rescue') this.call('Up, up and out you go, mind the edge now, take it slow!');
+    else if (e.type === 'launch' && this.callerT <= 0) this.call('Over the canyon, look at that, hold on tightly to your hat!');
     else if (e.type === 'overtake' && !me.finished) {
       if (e.place === 1) this.call(say('lead'));
       else if (this.callerT <= 0 && Math.random() < 0.3) this.call(say('climb'));
@@ -301,6 +402,20 @@ class Game {
       $('itemName').textContent = shown && !rolling ? ITEMS[shown].name : '';
     }
 
+    if (me.coins !== this.coins) {
+      const el = $('fizz');
+      el.className = me.coins >= 10 ? 'full' : '';
+      if (me.coins > this.coins && this.coins >= 0) { void el.offsetWidth; el.classList.add('got'); }
+      this.coins = me.coins;
+      el.lastElementChild!.textContent = String(me.coins);
+    }
+    const hint = me.finished ? '' : this.hints.update(this.race, ME, this.controls.bindings, this.controls.touch, dt);
+    if (hint !== this.hintText) {
+      this.hintText = hint;
+      if (hint) $('hint').innerHTML = hint;
+      $('hint').classList.toggle('on', !!hint);
+    }
+
     for (const k of this.race.karts) {
       const [x, y] = this.map.map(k.x, k.z);
       this.dots[k.id].setAttribute('cx', x.toFixed(1));
@@ -334,6 +449,7 @@ async function boot() {
   // Let the loading screen paint before the heavy work.
   await new Promise((r) => setTimeout(r, 40));
   try {
+    await loadPaint(8);
     const game = new Game();
     if (import.meta.env.DEV) Object.assign(window, { rushGame: game });
   } catch (err) {

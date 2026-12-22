@@ -1,7 +1,7 @@
 # Credits
 
 Every outside asset in Split Rush, with its source and licence.
-Characters, karts, the track, props, sound effects and music are all made in code for this project.
+Characters, karts, the track, props, textures, sound effects and music are all made in code for this project.
 
 | Asset | Used for | Source | Licence |
 | --- | --- | --- | --- |

@@ -1,34 +1,49 @@
 import { angDiff, clamp, damp, lerp, mod, smooth } from './math';
-import type { ItemId } from './items';
+import { COINS, type ItemId } from './items';
 import type { Spot, Track } from './track';
 
 /** Every number that shapes how driving feels lives here. */
 export const TUNE = {
-  topSpeed: 30,
-  accel: 17,
-  brake: 38,
-  coast: 9,
-  reverse: 9,
-  turnSlow: 2.1,
-  turnFast: 1.12,
-  turnScrub: 0.1,
-  driftMinSpeed: 13,
-  driftBase: 0.88,
-  driftRange: 0.66,
-  driftAngle: 0.5,
-  driftHop: 3.2,
+  topSpeed: 40,
+  accel: 25,
+  brake: 54,
+  coast: 10,
+  reverse: 12,
+  /** How fast the wheels answer the stick, and how fast they straighten. */
+  steerIn: 13,
+  steerOut: 20,
+  turnSlow: 2.5,
+  turnFast: 1.24,
+  turnBrake: 1.35,
+  turnScrub: 0.07,
+  driftMinSpeed: 15,
+  driftBase: 0.9,
+  driftRange: 0.7,
+  driftAngle: 0.52,
+  driftKick: 3.6,
   /** Seconds of charge for each tier, and the boost each one pays out. */
-  driftTiers: [0.75, 1.65, 2.8],
-  driftBoosts: [0.65, 1.2, 2.0],
-  boostTop: 1.36,
-  boostAccel: 62,
+  driftTiers: [0.7, 1.55, 2.7],
+  driftBoosts: [0.7, 1.25, 2.1],
+  boostTop: 1.32,
+  boostAccel: 78,
   padBoost: 1.0,
-  trickBoost: 0.85,
-  startBoost: 1.3,
-  slipBoost: 0.9,
-  gravity: 27,
+  trickBoost: 0.9,
+  startBoost: 1.4,
+  slipBoost: 1.0,
+  // Cartoon physics: quick to leave the ground, floaty at the top, quick to drop.
+  hop: 4.3,
+  gravityUp: 29,
+  gravityTop: 15,
+  gravityDown: 34,
+  gravityGlide: 12.5,
+  /** Share of the fall given back as a bounce, and how many times. */
+  bounce: 0.4,
+  bounces: 2,
+  boing: 14.5,
+  launch: 11,
+  airTurn: 0.75,
   grassTop: 0.52,
-  cutTop: 0.74,
+  cutTop: 0.62,
   radius: 1.15,
 } as const;
 
@@ -39,11 +54,14 @@ export interface Input {
   brake: number;
   drift: boolean;
   item: boolean;
+  /** Send the item the other way: lob goo ahead, or a Swirlwind behind. */
+  flip: boolean;
   look: boolean;
 }
-export const NO_INPUT: Input = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, look: false };
+export const NO_INPUT: Input = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, flip: false, look: false };
 
 export type GameEvent =
+  | { type: 'boing' | 'launch' | 'bounce' | 'coin' | 'guard' | 'rescue'; kart: number; power?: number }
   | { type: 'hop' | 'land' | 'trick' | 'pad' | 'slip' | 'wall' | 'respawn' | 'startBoost' | 'startStall'; kart: number; power?: number }
   | { type: 'driftTier' | 'driftBoost'; kart: number; tier: number }
   | { type: 'bump'; kart: number; other: number }
@@ -71,6 +89,14 @@ export class Kart {
   grounded = true;
   air = 0;
   trick = false;
+  /** Hanging from a balloon after the canyon ramp. */
+  glide = false;
+  bounced = 0;
+  /** Fell into the canyon and is waiting to be lifted out. */
+  lost = false;
+  coins = 0;
+  /** Holding goo behind the kart. */
+  guard = false;
   /** Lean of the body while sliding, in radians. */
   slide = 0;
   steer = 0;
@@ -79,8 +105,6 @@ export class Kart {
   charge = 0;
   tier = 0;
   private driftHeld = false;
-  /** Drift was pressed without a clear direction yet. */
-  private armed = 0;
 
   boost = 0;
   boostPower = 1;
@@ -124,7 +148,10 @@ export class Kart {
     this.speed = this.vy = this.kx = this.kz = 0;
     this.drift = this.charge = this.tier = 0;
     this.boost = this.spin = this.sticky = this.stuck = 0;
-    this.spot = track.locate(this.x, this.z);
+    this.glide = this.trick = this.guard = false;
+    this.grounded = true;
+    this.bounced = this.air = this.slide = this.steer = 0;
+    this.spot = track.locate(this.x, this.z, track.main.idx(Math.round(s / track.main.step)));
   }
 
   giveBoost(t: number, power = 1) {
@@ -133,7 +160,7 @@ export class Kart {
   }
 
   cancelDrift() {
-    this.drift = this.charge = this.tier = this.armed = 0;
+    this.drift = this.charge = this.tier = 0;
   }
 
   step(dt: number, input: Input, track: Track, emit: (e: GameEvent) => void) {
@@ -143,11 +170,12 @@ export class Kart {
 
     const control = this.spin > 0 ? 0 : 1;
     const steerIn = clamp(input.steer, -1, 1) * control;
-    this.steer = lerp(this.steer, steerIn, damp(11, dt));
+    const easing = steerIn === 0 || Math.sign(steerIn) !== Math.sign(this.steer) ? TUNE.steerOut : TUNE.steerIn;
+    this.steer = lerp(this.steer, steerIn, damp(easing, dt));
 
     this.drifting(dt, input, steerIn, emit);
     this.accelerate(dt, input, control);
-    this.turn(dt);
+    this.turn(dt, input);
 
     // Move along the direction of travel, plus any knockback.
     const fx = Math.sin(this.dir), fz = Math.cos(this.dir);
@@ -160,7 +188,7 @@ export class Kart {
     const before = this.spot;
     this.spot = track.locate(this.x, this.z, before.hint);
     if (this.spot.out > 0) this.hitWall(dt, track, emit);
-    this.vertical(dt, before, emit);
+    this.vertical(dt, before, input, track, emit);
 
     let ds = this.spot.s - before.s;
     ds = mod(ds + track.length / 2, track.length) - track.length / 2;
@@ -170,31 +198,41 @@ export class Kart {
       if (this.boost < TUNE.padBoost - 0.35) emit({ type: 'pad', kart: this.id });
       this.giveBoost(TUNE.padBoost, 1);
     }
+    if (this.y - this.spot.y < 0.9 && this.vy < 6 && track.boingAt(this.spot.s, this.spot.l)) {
+      this.leap(TUNE.boing);
+      emit({ type: 'boing', kart: this.id });
+    }
+  }
+
+  /** Leave the ground with a spring. */
+  leap(vy: number) {
+    this.vy = vy;
+    this.grounded = false;
+    this.air = 0;
+    this.trick = false;
+    this.bounced = 0;
   }
 
   private drifting(dt: number, input: Input, steer: number, emit: (e: GameEvent) => void) {
     const pressed = input.drift && !this.driftHeld;
     this.driftHeld = input.drift;
 
-    if (pressed && !this.grounded && this.air > 0.08 && !this.trick && this.spin <= 0 && this.drift === 0 && this.vy > -9) {
+    if (pressed && !this.grounded && this.air > 0.08 && !this.trick && !this.lost && this.spin <= 0 && this.drift === 0 && this.vy > -9) {
       this.trick = true;
       emit({ type: 'trick', kart: this.id });
     }
-    if (pressed && this.grounded && this.spin <= 0 && this.speed > 5) {
-      this.vy = TUNE.driftHop;
-      this.grounded = false;
-      this.air = 0;
-      this.armed = 0.45;
+    if (pressed && this.grounded && this.spin <= 0) {
+      this.leap(TUNE.hop);
+      this.bounced = TUNE.bounces;
       emit({ type: 'hop', kart: this.id });
     }
-    if (this.armed > 0) {
-      this.armed -= dt;
-      if (!input.drift) this.armed = 0;
-      else if (Math.abs(steer) > 0.25 && this.speed > TUNE.driftMinSpeed) {
-        this.drift = Math.sign(steer);
-        this.armed = 0;
-        this.charge = this.tier = 0;
-      }
+    // Drift starts as soon as the button and a direction are both held.
+    if (this.drift === 0 && input.drift && Math.abs(steer) > 0.3 && this.speed > TUNE.driftMinSpeed && this.spin <= 0 && this.sticky <= 0 && !this.glide && (this.grounded || this.air < 0.3)) {
+      this.drift = Math.sign(steer);
+      this.charge = this.tier = 0;
+      // The back end swings out before the tyres bite.
+      this.kx += Math.cos(this.dir) * this.drift * TUNE.driftKick;
+      this.kz -= Math.sin(this.dir) * this.drift * TUNE.driftKick;
     }
     if (this.drift === 0) return;
     if (this.spin > 0 || this.speed < TUNE.driftMinSpeed * 0.75 || this.sticky > 0) return this.cancelDrift();
@@ -218,7 +256,7 @@ export class Kart {
   }
 
   private accelerate(dt: number, input: Input, control: number) {
-    let top: number = TUNE.topSpeed * this.topScale;
+    let top: number = TUNE.topSpeed * this.topScale * (1 + COINS.each * this.coins);
     const boosting = this.boost > 0 && this.spin <= 0;
     if (boosting) top *= 1 + (TUNE.boostTop - 1) * this.boostPower;
     else if (this.grounded) {
@@ -235,33 +273,37 @@ export class Kart {
       this.speed -= this.speed * 0.05 * dt;
       return;
     }
-    if (this.speed > top) {
+    if (brake > 0.1 && this.speed > 0.5) {
+      // The brake always wins, so tapping it tucks the nose in.
+      this.speed = Math.max(0, this.speed - TUNE.brake * (gas > 0.1 ? 0.55 : 1) * brake * dt);
+    } else if (this.speed > top) {
       // Bleed extra speed gently after a boost, quickly in grass or goo.
       const rate = this.slowed || this.spot.surface === 'grass' ? 34 : 13;
       this.speed = Math.max(top, this.speed - rate * dt);
     } else if (boosting) {
       this.speed = Math.min(top, this.speed + TUNE.boostAccel * dt);
-    } else if (brake > 0 && gas < 0.1) {
-      this.speed = this.speed > 0.5 ? Math.max(0, this.speed - TUNE.brake * brake * dt) : Math.max(-TUNE.reverse, this.speed - 14 * brake * dt);
+    } else if (brake > 0.1) {
+      this.speed = Math.max(-TUNE.reverse, this.speed - 18 * brake * dt);
     } else if (gas > 0) {
       const push = TUNE.accel * (1.15 - 0.85 * smooth(0.3, 1.02, this.speed / top));
-      this.speed = Math.min(top * (brake > 0 ? 0.6 : 1), this.speed + push * gas * dt);
+      this.speed = Math.min(top, this.speed + push * gas * dt * (this.speed < 0 ? 3 : 1));
     } else {
       this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), TUNE.coast * dt);
     }
   }
 
-  private turn(dt: number) {
+  private turn(dt: number, input: Input) {
     const v = Math.abs(this.speed);
     let rate: number;
     if (this.drift !== 0) {
       rate = this.drift * (TUNE.driftBase + TUNE.driftRange * this.steer * this.drift);
     } else {
-      rate = this.steer * lerp(TUNE.turnSlow, TUNE.turnFast, smooth(6, 28, v)) * clamp(v / 5, 0, 1) * Math.sign(this.speed || 1);
+      rate = this.steer * lerp(TUNE.turnSlow, TUNE.turnFast, smooth(7, 34, v)) * clamp(v / 4, 0, 1) * Math.sign(this.speed || 1);
+      if (input.brake > 0.1 && this.speed > 5) rate *= TUNE.turnBrake;
     }
     // Boosting keeps the same turning circle, so a boost never throws you wide.
     rate *= Math.max(1, v / TUNE.topSpeed);
-    if (!this.grounded) rate *= this.drift !== 0 ? 0.8 : 0.45;
+    if (!this.grounded && this.drift === 0) rate *= TUNE.airTurn;
     this.brushed = Math.max(0, this.brushed - dt);
     if (this.brushed > 0) {
       // Holding the stick into the hedge slides along it instead of digging in.
@@ -271,7 +313,9 @@ export class Kart {
     // Steering right is a clockwise turn seen from above, so yaw goes down.
     this.dir -= rate * dt;
     this.slide = lerp(this.slide, this.drift * TUNE.driftAngle * (1 + 0.25 * this.steer * this.drift), damp(7, dt));
-    this.yaw += angDiff(this.dir, this.yaw) * damp(16, dt);
+    // The nose leads into the turn, then the kart follows it.
+    const nose = this.dir - (this.drift === 0 ? clamp(rate, -2, 2) * 0.13 : 0);
+    this.yaw += angDiff(nose, this.yaw) * damp(18, dt);
   }
 
   private hitWall(dt: number, track: Track, emit: (e: GameEvent) => void) {
@@ -288,11 +332,13 @@ export class Kart {
     if (kInto > 0) { this.kx += w.nx * kInto; this.kz += w.nz * kInto; }
     if (into > 0) {
       const frac = into / (Math.abs(this.speed) || 1);
-      const back = clamp(into * 0.4, 1, 7);
+      const back = clamp(into * 0.5, 1, 10);
       this.kx += w.nx * back;
       this.kz += w.nz * back;
       if (into > 5) {
         emit({ type: 'wall', kart: this.id, power: into });
+        // Rubbery hedges fling you off the ground a little.
+        if (this.grounded && into > 8) { this.leap(clamp(into * 0.3, 2.5, 6)); this.bounced = 1; }
         this.cancelDrift();
       }
       this.speed *= 1 - 0.6 * frac * frac;
@@ -306,35 +352,58 @@ export class Kart {
     this.spot = track.locate(this.x, this.z, w.hint);
   }
 
-  private vertical(dt: number, before: Spot, emit: (e: GameEvent) => void) {
+  private vertical(dt: number, before: Spot, input: Input, track: Track, emit: (e: GameEvent) => void) {
     const ground = this.spot.y;
-    const climb = (ground - before.y) / dt;
-    this.vy -= TUNE.gravity * dt;
+    const climb = clamp((ground - before.y) / dt, -40, 40);
+    const c = track.def.canyon, lip = c.s + c.len;
+    if (before.s <= lip && this.spot.s > lip && this.spot.s < lip + 10 && this.y - before.y < 1.5) {
+      // The canyon ramp always throws far enough, however slowly you got here.
+      this.leap(TUNE.launch);
+      this.glide = true;
+      this.speed = Math.max(this.speed, TUNE.topSpeed * 1.02);
+      this.cancelDrift();
+      emit({ type: 'launch', kart: this.id });
+    }
+    if (this.spot.surface === 'void' && this.y < this.spot.deck - 13) {
+      this.y = this.py = this.spot.deck - 13;
+      this.lost = true;
+      return;
+    }
+    const g = this.glide ? TUNE.gravityGlide : this.air > 0.12 && Math.abs(this.vy) < 5 && this.bounced === 0 ? TUNE.gravityTop : this.vy > 0 ? TUNE.gravityUp : TUNE.gravityDown;
+    this.vy -= g * dt;
+    if (this.glide) this.vy = Math.max(this.vy, -13);
     const next = this.y + this.vy * dt;
     if (this.grounded) {
       const drop = this.y - ground;
       // Small dips keep the wheels down. Ramp lips are big drops, so they launch.
-      if (next <= ground || drop < 0.35) {
+      if (next <= ground || drop < 0.32) {
         this.y = ground;
-        this.vy = clamp(climb, -14, 11);
+        this.vy = clamp(climb, -14, 12);
+        this.bounced = 0;
         return;
       }
-      this.grounded = false;
-      this.air = 0;
-      this.trick = false;
+      this.leap(this.vy);
     }
     this.air += dt;
     if (next <= ground) {
-      const fall = climb - this.vy;
+      const fall = Math.max(0, clamp(climb, -14, 12) - this.vy);
       this.y = ground;
-      this.vy = clamp(climb, -14, 11);
-      this.grounded = true;
-      if (this.air > 0.3) emit({ type: 'land', kart: this.id, power: fall });
+      this.glide = false;
       if (this.trick) {
         this.giveBoost(TUNE.trickBoost, 1);
         this.trick = false;
       }
+      if (this.air > 0.3) emit({ type: 'land', kart: this.id, power: fall });
       this.air = 0;
+      // Bounce like a rubber ball. Holding drift sticks the landing instead.
+      if (fall > 8.5 && this.bounced < TUNE.bounces && !input.drift && this.spin <= 0) {
+        this.bounced++;
+        this.vy = clamp(climb, -6, 8) + Math.min(fall, 22) * TUNE.bounce;
+        emit({ type: 'bounce', kart: this.id, power: fall });
+        return;
+      }
+      this.vy = clamp(climb, -14, 12);
+      this.grounded = true;
       return;
     }
     this.y = next;

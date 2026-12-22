@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { C, Sculpt, outlineMaterial, toon } from './toon';
+import { type Surface, C, Sculpt, outlineMaterial, toon } from './toon';
 
 export type CharacterId = 'pip' | 'grumbleboot' | 'twigtuck' | 'nana';
 
@@ -72,6 +72,7 @@ export function buildRacer(st: RacerStyle): RacerModel {
 
 function buildKart(st: RacerStyle) {
   const s = new Sculpt();
+  s.use('paint');
   const stripe = (x: number, _y: number, z: number) => (Math.floor((Math.atan2(x, z) / Math.PI) * 8 + 16) % 2 ? st.kart : st.kartDark);
   const long: [number, number, number] = [1, 1, 1.5];
   // Tub: outside wall, rolled rim, then down the inside.
@@ -94,7 +95,7 @@ function buildKart(st: RacerStyle) {
   } else if (st.character === 'grumbleboot') {
     for (const x of [-0.36, 0.36]) s.lathe(C.lemon, [[0.02, 0], [0.12, 0.02], [0.11, 0.5], [0.22, 0.72], [0.17, 0.72], [0.05, 0.5]], { p: [x, 0.7, -1.3], r: [-0.35, 0, 0] }, 12);
   } else if (st.character === 'twigtuck') {
-    s.lathe(C.nut, [[0.02, 0.42], [0.3, 0.4], [0.55, 0.22], [0.6, 0], [0.5, -0.03], [0.02, -0.02]], { p: [0, 0.72, 0.98], r: [0.5, 0, 0], s: [1.1, 1, 1] }, 18);
+    s.use('bark').lathe(C.nut, [[0.02, 0.42], [0.3, 0.4], [0.55, 0.22], [0.6, 0], [0.5, -0.03], [0.02, -0.02]], { p: [0, 0.72, 0.98], r: [0.5, 0, 0], s: [1.1, 1, 1] }, 18);
     s.pill(C.nut, 0.07, 0.22, [0, 1.16, 1.24], [0.7, 0, 0.2]);
   } else {
     s.tube(st.kartDark, [[0.85, 0.75, -0.7], [1.3, 1.0, -0.9], [1.35, 0.6, -1.2], [0.8, 0.45, -1.1]], 0.1);
@@ -107,8 +108,8 @@ function buildKart(st: RacerStyle) {
 function buildWheels(st: RacerStyle, root: THREE.Group) {
   const geo = () => {
     const s = new Sculpt();
-    s.ring(C.ink, 0.27, 0.2, [0, 0, 0], [0, Math.PI / 2, 0], [1, 1, 1.35], 18);
-    s.ball(st.accent, 0.22, [0, 0, 0], [0.9, 1, 1], 12);
+    s.use('rubber').ring('#3C3E86', 0.27, 0.2, [0, 0, 0], [0, Math.PI / 2, 0], [1, 1, 1.35], 18);
+    s.use('paint').ball(st.accent, 0.22, [0, 0, 0], [0.9, 1, 1], 12);
     s.pill(C.cream, 0.06, 0.26, [0, 0, 0], [0, 0, 0]);
     s.pill(C.cream, 0.06, 0.26, [0, 0, 0], [Math.PI / 2, 0, 0]);
     return part(s, thin);
@@ -125,6 +126,7 @@ function buildWheels(st: RacerStyle, root: THREE.Group) {
 
 /** Two round eyes looking down the road. */
 function eyes(s: Sculpt, x: number, y: number, z: number, r: number, look = 0.55) {
+  s.use('paint');
   for (const k of [-1, 1]) {
     s.ball(C.cream, r, [k * x, y, z], [0.9, 1.1, 0.6]);
     s.ball(C.ink, r * look, [k * x * 0.92, y - r * 0.05, z + r * 0.42], [0.9, 1.1, 0.5], 12);
@@ -135,17 +137,17 @@ function eyes(s: Sculpt, x: number, y: number, z: number, r: number, look = 0.55
 type V3 = [number, number, number];
 
 /** Arm that bends from the shoulder (the origin) out and down to the hand. */
-function arm(color: string, hand: string, to: V3, side: number) {
-  const s = new Sculpt();
+function arm(color: string, hand: string, to: V3, side: number, skin: Surface) {
+  const s = new Sculpt().use(skin);
   s.tube(color, [[0, 0, 0], [to[0] * 0.4 + side * 0.17, to[1] * 0.5 - 0.06, to[2] * 0.5], to], 0.12, 10, 8);
   s.ball(hand, 0.2, to, 1, 12);
   return part(s);
 }
 
 /** Both hands on the steering wheel, which sits at the same place in every kart. */
-function addArms(st: RacerStyle, m: RacerModel, y: number, x: number, hand: string) {
+function addArms(st: RacerStyle, m: RacerModel, y: number, x: number, hand: string, skin: Surface) {
   for (const side of [1, -1]) {
-    const a = arm(st.main, hand, [side * (0.24 - x), 0.56 - y, 0.76], side);
+    const a = arm(st.main, hand, [side * (0.24 - x), 0.56 - y, 0.76], side, skin);
     a.position.set(side * x, y, 0.05);
     m.driver.add(a);
     m.arms.push(a);
@@ -153,13 +155,13 @@ function addArms(st: RacerStyle, m: RacerModel, y: number, x: number, hand: stri
 }
 
 function pip(st: RacerStyle, m: RacerModel) {
-  const b = new Sculpt();
+  const b = new Sculpt().use('fur');
   b.ball(st.main, 0.5, [0, 0.25, 0], [1.05, 1, 0.95]);
   b.ball(C.cream, 0.36, [0, 0.24, 0.2], [0.95, 1, 0.8]);
   m.driver.add(part(b));
-  addArms(st, m, 0.4, 0.5, st.dark);
+  addArms(st, m, 0.4, 0.5, st.dark, 'fur');
 
-  const h = new Sculpt();
+  const h = new Sculpt().use('fur');
   h.ball(st.main, 0.74, [0, 0.62, 0], [1.08, 0.98, 1], 24);
   // Fuzz: soft little cones all over, leaning back like windblown fur.
   const golden = Math.PI * (3 - Math.sqrt(5));
@@ -191,7 +193,7 @@ function pip(st: RacerStyle, m: RacerModel) {
 }
 
 function bird(st: RacerStyle, m: RacerModel) {
-  const b = new Sculpt();
+  const b = new Sculpt().use('feather');
   b.ball(st.main, 0.4, [0, 0.22, 0], [1, 1.25, 0.95]);
   b.ball(C.cream, 0.28, [0, 0.2, 0.17], [0.95, 1.2, 0.8]);
   b.pill(st.main, 0.17, 0.55, [0, 0.82, 0.02]);
@@ -202,24 +204,24 @@ function bird(st: RacerStyle, m: RacerModel) {
   }
   for (const k of [-0.5, 0, 0.5]) b.pill(st.dark, 0.09, 0.45, [k * 0.35, 0.5, -0.55], [-0.9, 0, k]);
   for (const k of [-1, 1]) {
-    b.pill(C.nut, 0.17, 0.2, [k * 0.55, 0.42, 0.75], [0.2, 0, 0]);
+    b.use('paint').pill(C.nut, 0.17, 0.2, [k * 0.55, 0.42, 0.75], [0.2, 0, 0]);
     b.ball(C.nut, 0.23, [k * 0.55, 0.32, 0.95], [1, 0.85, 1.4]);
     b.ring(C.lemon, 0.18, 0.05, [k * 0.55, 0.62, 0.73], [Math.PI / 2, 0, 0]);
   }
   m.driver.add(part(b));
-  addArms(st, m, 0.45, 0.38, st.dark);
+  addArms(st, m, 0.45, 0.38, st.dark, 'feather');
 
-  const h = new Sculpt();
+  const h = new Sculpt().use('feather');
   h.ball(st.main, 0.44, [0, 0.25, 0], [1, 1.02, 1], 20);
-  h.lathe(C.tangerine, [[0.02, 0.62], [0.06, 0.58], [0.15, 0.3], [0.21, 0], [0.02, -0.02]], { p: [0, 0.14, 0.33], r: [1.75, 0, 0], s: [1.15, 1, 0.8] }, 14);
+  h.use('paint').lathe(C.tangerine, [[0.02, 0.62], [0.06, 0.58], [0.15, 0.3], [0.21, 0], [0.02, -0.02]], { p: [0, 0.14, 0.33], r: [1.75, 0, 0], s: [1.15, 1, 0.8] }, 14);
   h.pill(C.ink, 0.02, 0.2, [0, 0.13, 0.55], [0, 0, Math.PI / 2]);
   eyes(h, 0.17, 0.36, 0.34, 0.15, 0.5);
   for (const k of [-1, 1]) h.pill(C.ink, 0.055, 0.2, [k * 0.17, 0.53, 0.42], [0, 0, Math.PI / 2 + k * 0.42]);
-  for (const k of [-1, 1]) for (let i = 0; i < 3; i++) h.pill(st.dark, 0.05, 0.16, [k * 0.44, 0.3 - i * 0.12, -0.08], [-0.8, 0, k * -1.2]);
+  for (const k of [-1, 1]) for (let i = 0; i < 3; i++) h.use('feather').pill(st.dark, 0.05, 0.16, [k * 0.44, 0.3 - i * 0.12, -0.08], [-0.8, 0, k * -1.2]);
   const head = part(h);
   head.position.y = 1.12;
 
-  const t = new Sculpt();
+  const t = new Sculpt().use('knit');
   t.lathe(C.ink, [[0.02, 0.0], [0.62, 0.02], [0.66, 0.07], [0.6, 0.1], [0.36, 0.1], [0.4, 0.5], [0.5, 0.86], [0.46, 0.92], [0.02, 0.93]], {}, 22);
   t.lathe(C.lemon, [[0.375, 0.12], [0.395, 0.13], [0.41, 0.3], [0.38, 0.31]], {}, 22);
   const hat = part(t);
@@ -235,7 +237,7 @@ function squirrels(st: RacerStyle, m: RacerModel) {
   const colors = [st.main, st.dark];
   [0.42, -0.42].forEach((x, i) => {
     const col = colors[i];
-    const b = new Sculpt();
+    const b = new Sculpt().use('fur');
     const back = i ? -0.18 : 0.12;
     b.ball(col, 0.33, [x, 0.22, back], [1, 1.15, 0.95]);
     b.ball(C.nutLight, 0.23, [x, 0.2, back + 0.15], [0.95, 1.1, 0.8]);
@@ -246,7 +248,7 @@ function squirrels(st: RacerStyle, m: RacerModel) {
     b.ball(col, 0.23, T[0], 1, 10);
     m.driver.add(part(b));
 
-    const h = new Sculpt();
+    const h = new Sculpt().use('fur');
     h.ball(col, 0.43, [0, 0.25, 0], [1.08, 0.95, 1], 18);
     for (const k of [-1, 1]) {
       h.lathe(col, [[0.02, 0.32], [0.08, 0.24], [0.13, 0.08], [0.1, 0], [0.02, -0.02]], { p: [k * 0.28, 0.58, -0.02], r: [-0.1, 0, k * -0.25] }, 10);
@@ -255,6 +257,7 @@ function squirrels(st: RacerStyle, m: RacerModel) {
     h.ball(C.ink, 0.075, [0, 0.22, 0.5], [1.2, 0.8, 0.8], 10);
     h.pill(C.cream, 0.05, 0.07, [0, 0.0, 0.42]);
     eyes(h, 0.19, 0.36, 0.34, 0.14, 0.6);
+    h.use('knit');
     if (i) h.ring(st.accent, 0.4, 0.07, [0, 0.42, -0.02], [Math.PI / 2 - 0.25, 0, 0], [1.08, 1, 1]);
     else h.ball(st.accent, 0.3, [0, 0.52, -0.05], [1.15, 0.6, 1.1], 14);
     const head = part(h);
@@ -264,7 +267,7 @@ function squirrels(st: RacerStyle, m: RacerModel) {
 
     const side = i ? -1 : 1;
     const from = x + side * 0.2;
-    const a = arm(col, C.nutLight, i ? [-0.12, 0.1, 0.5] : [0.12 - from, 0.12, 0.7], side);
+    const a = arm(col, C.nutLight, i ? [-0.12, 0.1, 0.5] : [0.12 - from, 0.12, 0.7], side, 'fur');
     a.position.set(from, 0.42, back + 0.05);
     m.driver.add(a);
     m.arms.push(a);
@@ -272,18 +275,19 @@ function squirrels(st: RacerStyle, m: RacerModel) {
 }
 
 function nana(st: RacerStyle, m: RacerModel) {
-  const b = new Sculpt();
+  const b = new Sculpt().use('knit');
   // Chunky knitted jumper in rings.
   for (let i = 0; i < 5; i++) b.ring(i % 2 ? C.cream : st.main, 0.33 - Math.abs(i - 1.5) * 0.045, 0.13, [0, 0.02 + i * 0.16, 0], [Math.PI / 2, 0, 0]);
   b.ball(st.main, 0.36, [0, 0.3, 0], [1, 1.1, 1]);
   m.driver.add(part(b));
-  addArms(st, m, 0.52, 0.36, '#F6CFA8');
+  addArms(st, m, 0.52, 0.36, '#F6CFA8', 'knit');
 
   const neck = new THREE.Group();
   neck.position.y = 0.68;
   const n = new Sculpt();
   const skin = '#F6CFA8';
   n.tube(skin, [[0, -0.1, 0], [0, 0.25, -0.08], [0, 0.6, -0.04], [0, 0.95, 0.08]], 0.13, 14, 10);
+  n.use('knit');
   for (let i = 0; i < 3; i++) n.ring(st.dark, 0.17, 0.06, [0, 0.0 + i * 0.1, -0.02 - i * 0.02], [Math.PI / 2, 0, 0]);
   neck.add(part(n));
   const h = new Sculpt();
@@ -296,9 +300,10 @@ function nana(st: RacerStyle, m: RacerModel) {
   eyes(h, 0.19, 0.31, 0.34, 0.15, 0.5);
   h.ball(C.ink, 0.14, [0, 0.02, 0.36], [1.1, 0.5, 0.5], 12);
   h.pill(C.cream, 0.03, 0.12, [0, 0.055, 0.42], [0, 0, Math.PI / 2]);
+  h.use('fur');
   // Cloud of hair with a bun and knitting needles.
   for (const [x, y, z, r] of [[0, 0.58, -0.08, 0.3], [0.28, 0.48, -0.1, 0.23], [-0.28, 0.48, -0.1, 0.23], [0.34, 0.25, -0.18, 0.2], [-0.34, 0.25, -0.18, 0.2], [0, 0.3, -0.3, 0.3], [0, 0.88, -0.12, 0.2]] as const) h.ball(C.cream, r, [x, y, z], 1, 12);
-  h.pill(C.tangerine, 0.03, 0.62, [0, 0.9, -0.12], [0, 0, 1.0]);
+  h.use('paint').pill(C.tangerine, 0.03, 0.62, [0, 0.9, -0.12], [0, 0, 1.0]);
   h.pill(C.teal, 0.03, 0.62, [0, 0.9, -0.12], [0, 0, -1.0]);
   const head = part(h);
   head.position.set(0, 0.92, 0.08);

@@ -1,5 +1,5 @@
 import { Bot, inFront, type Difficulty } from './bots';
-import { BLAST, ITEM_IDS, JELLY, SWIRL, rollItem, type Blast, type ItemBox, type ItemId, type Jelly, type Swirl } from './items';
+import { BLAST, COINS, ITEM_IDS, JELLY, SWIRL, rollItem, type Blast, type Coin, type ItemBox, type ItemId, type Jelly, type Swirl } from './items';
 import { Kart, NO_INPUT, TUNE, type GameEvent, type Input } from './kart';
 import { Rng, clamp, damp, lerp, mod } from './math';
 import type { Track } from './track';
@@ -23,6 +23,7 @@ export interface RaceOptions {
 export class Race {
   readonly karts: Kart[] = [];
   readonly boxes: ItemBox[] = [];
+  readonly coins: Coin[] = [];
   jellies: Jelly[] = [];
   swirls: Swirl[] = [];
   blasts: Blast[] = [];
@@ -45,16 +46,23 @@ export class Race {
       // People start towards the back, so there is a race to win.
       const slot = kart.bot ? (i - people < total - people - 2 ? i - people : i) : total - 3 + i;
       const grid = total === 1 ? 0 : clamp(slot, 0, total - 1);
-      kart.put(track, track.length - 7 - grid * 3.4, grid % 2 ? 3.2 : -3.2);
-      kart.dist = -7 - grid * 3.4;
+      kart.put(track, track.length - 7 - grid * 4, grid % 2 ? 4 : -4);
+      kart.dist = -7 - grid * 4;
       this.karts.push(kart);
       if (kart.bot) this.bots.set(i, new Bot(this.rng, options.difficulty, options.bots > 1 ? (i - people) / (options.bots - 1) : 0));
     }
     for (const s of track.def.boxRows) {
       const hw = track.main.at(s).hw;
-      for (const f of [-0.72, -0.36, 0, 0.36, 0.72]) {
+      for (const f of [-0.75, -0.45, -0.15, 0.15, 0.45, 0.75]) {
         const p = track.place(s, hw * f);
         this.boxes.push({ id: this.nextId++, x: p.x, y: p.y, z: p.z, s, l: hw * f, wait: 0 });
+      }
+    }
+    for (const c of track.def.coins) {
+      for (let i = 0; i < c.n; i++) {
+        const s = c.s + i * 4.5;
+        const p = track.place(s, lerp(c.l, c.m, c.n > 1 ? i / (c.n - 1) : 0));
+        this.coins.push({ id: this.nextId++, x: p.x, y: p.y, z: p.z, s, wait: 0 });
       }
     }
     this.rank();
@@ -87,6 +95,7 @@ export class Race {
       this.holdItem(k, input);
       this.slipstream(k);
       this.unstick(k, input);
+      if (k.lost) this.rescue(k);
     }
     this.collide();
     this.stepItems();
@@ -127,13 +136,13 @@ export class Race {
 
   private slipstream(k: Kart) {
     let tucked = false;
-    if (k.speed > 20 && k.boost <= 0) {
+    if (k.speed > 25 && k.boost <= 0) {
       const fx = Math.sin(k.dir), fz = Math.cos(k.dir);
       for (const o of this.karts) {
-        if (o === k || o.speed < 18) continue;
+        if (o === k || o.speed < 22 || Math.abs(o.y - k.y) > 4) continue;
         const dx = o.x - k.x, dz = o.z - k.z;
         const f = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
-        if (f > 3 && f < 15 && side < 1.7) { tucked = true; break; }
+        if (f > 3 && f < 19 && side < 1.9) { tucked = true; break; }
       }
     }
     k.slip = tucked ? k.slip + DT : Math.max(0, k.slip - DT * 2);
@@ -150,11 +159,26 @@ export class Race {
     if (k.stuck > 2.2) this.respawn(k);
   }
 
+  /** A balloon sets fallen karts down on the far side. */
+  private rescue(k: Kart) {
+    k.lost = false;
+    const s = this.track.def.canyon.land + 8;
+    const gain = s - k.spot.s;
+    const dist = k.dist;
+    k.put(this.track, s, 0);
+    k.dist = dist + gain;
+    k.y = k.py = k.y + 7;
+    k.leap(0);
+    k.safe = 2;
+    this.emit({ type: 'rescue', kart: k.id });
+  }
+
   respawn(k: Kart) {
     const dist = k.dist;
-    const s = k.spot.s;
-    k.put(this.track, s, 0);
-    k.dist = dist;
+    const over = this.track.isGap(k.spot.s) ? this.track.def.canyon.land + 8 - k.spot.s : 0;
+    k.put(this.track, k.spot.s + over, 0);
+    k.dist = dist + over;
+    k.lost = false;
     k.safe = 1.5;
     this.emit({ type: 'respawn', kart: k.id });
   }
@@ -175,10 +199,14 @@ export class Race {
         const bv = (Math.sin(b.dir) * b.speed + b.kx) * nx + (Math.cos(b.dir) * b.speed + b.kz) * nz;
         const closing = av - bv;
         if (closing <= 0.5) continue;
-        const kick = clamp(closing * 0.45, 1, 7);
+        const kick = clamp(closing * 0.7, 1.5, 9);
         a.kx -= nx * kick; a.kz -= nz * kick;
         b.kx += nx * kick; b.kz += nz * kick;
-        if (closing > 2.5) this.emit({ type: 'bump', kart: a.id, other: b.id });
+        if (closing > 2.5) {
+          this.emit({ type: 'bump', kart: a.id, other: b.id });
+          // Rubber bumpers: a good knock pops both karts up.
+          if (closing > 6) for (const k of [a, b]) if (k.grounded && k.drift === 0) { k.leap(3.4); k.bounced = 1; }
+        }
       }
     }
   }
@@ -195,34 +223,45 @@ export class Race {
     }
     const pressed = input.item && !k.itemHeld;
     k.itemHeld = input.item;
-    if (pressed && k.item && k.spin <= 0 && k.roulette <= 0) this.use(k);
+    if (k.spin > 0 || k.roulette > 0) { k.guard = false; return; }
+    if (k.guard && !input.item) {
+      k.guard = false;
+      if (k.item === 'jelly') this.use(k, input.flip);
+    } else if (pressed && k.item === 'jelly' && !input.flip) {
+      k.guard = true;
+      this.emit({ type: 'guard', kart: k.id });
+    } else if (pressed && k.item) this.use(k, input.flip);
   }
 
-  private use(k: Kart) {
+  private use(k: Kart, flip: boolean) {
     const item = k.item!;
     k.item = null;
     this.emit({ type: 'useItem', kart: k.id, item });
     const bx = -Math.sin(k.dir), bz = -Math.cos(k.dir);
     if (item === 'spring') {
-      k.vy = 13;
-      k.grounded = false;
-      k.air = 0;
+      k.leap(14);
       k.spring = 1.1;
       k.giveBoost(1.25, 1.05);
     } else if (item === 'jelly') {
-      const x = k.x + bx * 3.2, z = k.z + bz * 3.2;
-      const p = this.track.locate(x, z, k.spot.hint);
-      this.jellies.push({ id: this.nextId++, x, y: p.y, z, s: p.s, l: p.l, owner: k.id, age: 0 });
+      let p = { x: k.x + bx * 3.4, y: k.y, z: k.z + bz * 3.4, s: k.spot.s - 3.4, l: k.spot.l };
+      if (flip) {
+        const s = mod(k.spot.s + JELLY.lob + k.speed * JELLY.fly, this.track.length);
+        const hw = this.track.main.at(s).hw - 1.5;
+        const l = clamp(k.spot.l, -hw, hw);
+        p = { ...this.track.place(s, l), s, l };
+      } else p.y = this.track.locate(p.x, p.z, k.spot.hint).y;
+      this.jellies.push({ id: this.nextId++, x: p.x, y: p.y, z: p.z, s: p.s, l: p.l, owner: k.id, age: 0, fly: flip ? JELLY.fly : 0, from: [k.x, k.y + 1.6, k.z] });
       if (this.jellies.length > 20) this.jellies.shift();
     } else if (item === 'kazoo') {
       this.blasts.push({ id: this.nextId++, owner: k.id, x: k.x, y: k.y, z: k.z, age: 0, hit: new Set([k.id]) });
     } else if (item === 'bubble') {
       k.shield = 8;
     } else if (item === 'swirl') {
-      const target = this.karts.filter((o) => o.place < k.place && !o.finished).sort((a, b) => b.place - a.place)[0];
+      const target = flip ? undefined : this.karts.filter((o) => o.place < k.place && !o.finished).sort((a, b) => b.place - a.place)[0];
+      const way = flip ? -1 : 1;
       this.swirls.push({
-        id: this.nextId++, x: k.x - bx * 3, y: k.y, z: k.z - bz * 3, px: k.x, pz: k.z, s: k.spot.s, l: k.spot.l,
-        owner: k.id, target: target ? target.id : -1, age: 0, hint: k.spot.hint,
+        id: this.nextId++, x: k.x - bx * 3 * way, y: k.y, z: k.z - bz * 3 * way, px: k.x, pz: k.z, s: k.spot.s, l: k.spot.l,
+        owner: k.id, target: target ? target.id : -1, age: 0, way,
       });
     } else {
       const victim = this.karts
@@ -249,11 +288,12 @@ export class Race {
     } else {
       k.spin = 1.15;
       k.safe = 3;
-      k.vy = 7;
-      k.grounded = false;
-      k.air = 0;
+      k.leap(9);
+      k.glide = false;
     }
     k.boost = 0;
+    k.coins = Math.max(0, k.coins - COINS.drop);
+    k.guard = false;
     k.cancelDrift();
     this.emit({ type: 'hit', kart: k.id, by, item });
   }
@@ -263,7 +303,7 @@ export class Race {
     for (const b of this.boxes) {
       if (b.wait > 0) { b.wait -= DT; continue; }
       for (const k of this.karts) {
-        if ((k.x - b.x) ** 2 + (k.z - b.z) ** 2 < 4.4 && k.y - b.y < 3) {
+        if ((k.x - b.x) ** 2 + (k.z - b.z) ** 2 < 4.6 && Math.abs(k.y - b.y) < 3.4) {
           b.wait = 2.5;
           this.emit({ type: 'box', kart: k.id });
           if (!k.item && k.roulette <= 0 && !k.finished) k.roulette = 1.3;
@@ -272,13 +312,26 @@ export class Race {
       }
     }
 
+    for (const c of this.coins) {
+      if (c.wait > 0) { c.wait -= DT; continue; }
+      for (const k of this.karts) {
+        if ((k.x - c.x) ** 2 + (k.z - c.z) ** 2 < 3.6 && Math.abs(k.y - c.y) < 3) {
+          c.wait = 7;
+          if (k.coins < COINS.max) k.coins++;
+          this.emit({ type: 'coin', kart: k.id });
+          break;
+        }
+      }
+    }
+
     this.jellies = this.jellies.filter((j) => {
+      if (j.fly > 0) { j.fly -= DT; return true; }
       j.age += DT;
       if (j.age > JELLY.life) return false;
       for (const k of this.karts) {
         if (k.id === j.owner && j.age < 1) continue;
         // Hopping or springing over the goo is the counter.
-        if ((k.x - j.x) ** 2 + (k.z - j.z) ** 2 < JELLY.radius ** 2 && k.y - j.y < 0.7 && k.safe <= 0) {
+        if ((k.x - j.x) ** 2 + (k.z - j.z) ** 2 < JELLY.radius ** 2 && Math.abs(k.y - j.y) < 0.8 && k.safe <= 0) {
           this.hit(k, j.owner, 'jelly');
           return false;
         }
@@ -290,21 +343,27 @@ export class Race {
       w.age += DT;
       w.px = w.x; w.pz = w.z;
       const target = this.karts[w.target];
-      w.s = mod(w.s + SWIRL.speed * DT, L);
+      w.s = mod(w.s + (w.way > 0 ? SWIRL.speed : -22) * DT, L);
       const close = target && inFront(target.spot.s, w.s, L, 40);
-      const aim = close ? target.spot.l : this.track.line[this.track.main.idx(Math.round(w.s / this.track.main.step))];
+      const aim = w.way < 0 ? w.l : close ? target.spot.l : this.track.line[this.track.main.idx(Math.round(w.s / this.track.main.step))];
       w.l = lerp(w.l, aim, damp(close ? 3.2 : 1.5, DT));
       const p = this.track.place(w.s, w.l);
-      w.x = p.x; w.y = p.y; w.z = p.z;
+      w.x = p.x; w.z = p.z;
+      w.y = this.track.isGap(w.s) ? this.track.main.at(w.s).y : p.y;
       for (const k of this.karts) {
         if (k.id === w.owner && w.age < 1.5) continue;
-        if ((k.x - w.x) ** 2 + (k.z - w.z) ** 2 < SWIRL.radius ** 2 && k.y - w.y < 3.2) {
-          this.hit(k, w.owner, 'swirl');
+        if ((k.x - w.x) ** 2 + (k.z - w.z) ** 2 < SWIRL.radius ** 2 && Math.abs(k.y - w.y) < 3.2) {
+          if (k.guard && w.way > 0) {
+            // Goo held behind the kart soaks it up.
+            k.guard = false;
+            k.item = null;
+            this.emit({ type: 'blocked', kart: k.id });
+          } else this.hit(k, w.owner, 'swirl');
           w.age = 99;
           break;
         }
       }
-      const goo = this.jellies.findIndex((j) => (j.x - w.x) ** 2 + (j.z - w.z) ** 2 < 9 && j.owner !== w.owner);
+      const goo = this.jellies.findIndex((j) => j.fly <= 0 && (j.x - w.x) ** 2 + (j.z - w.z) ** 2 < 9 && j.owner !== w.owner);
       if (goo >= 0) {
         this.jellies.splice(goo, 1);
         w.age = 99;
@@ -320,9 +379,9 @@ export class Race {
       for (const k of this.karts) {
         if (b.hit.has(k.id) || Math.hypot(k.x - b.x, k.z - b.z) > r) continue;
         b.hit.add(k.id);
-        if (k.y - b.y < 2.4) this.hit(k, b.owner, 'kazoo');
+        if (Math.abs(k.y - b.y) < 2.6) this.hit(k, b.owner, 'kazoo');
       }
-      this.jellies = this.jellies.filter((j) => Math.hypot(j.x - b.x, j.z - b.z) > r);
+      this.jellies = this.jellies.filter((j) => Math.hypot(j.x - b.x, j.z - b.z) > r || Math.abs(j.y - b.y) > 5);
       this.swirls = this.swirls.filter((w) => w.owner === b.owner || Math.hypot(w.x - b.x, w.z - b.z) > r);
     }
     this.blasts = this.blasts.filter((b) => b.age < BLAST.time);
