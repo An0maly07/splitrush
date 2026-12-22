@@ -23,6 +23,8 @@ export function spiralTree(a: string, b: string) {
   s.tube(C.nut, [[0, 0, 0], [0.15, 0.9, 0], [-0.05, 1.8, 0.05], [0, 2.6, 0]], 0.24, 10, 8);
   s.use('leaf');
   const turns = 5.2, H = 5.2;
+  // Leaves in the middle, so the sky does not show between the turns.
+  s.tube(a, [[0, 2.1, 0], [0.18, 3.2, 0], [0.2, 4.3, 0]], 0.75, 6, 8);
   let prev: [number, number, number][] = [];
   for (let i = 0; i <= 78; i++) {
     const t = i / 78, a2 = t * turns * 6.283, r = 1.75 * Math.pow(1 - t, 0.85);
@@ -31,6 +33,8 @@ export function spiralTree(a: string, b: string) {
   for (let k = 0; k < 6; k++) {
     const seg = prev.slice(k * 13, k * 13 + 14);
     s.tube(k % 2 ? a : b, seg, 0.72 - k * 0.1, 18, 9);
+    // Round off both ends, so no one can look into the coil.
+    for (const end of [seg[0], seg[seg.length - 1]]) s.ball(k % 2 ? a : b, 0.72 - k * 0.1, end, 1, 9);
   }
   s.ball(C.lemon, 0.34, [prev[78][0], prev[78][1] + 0.1, 0], 1, 10);
   return s.build();
