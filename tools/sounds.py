@@ -98,7 +98,7 @@ LOOPS = {
 
 # File name: source, and seconds to keep (0 keeps it all).
 SONGS = {
-    'funshine': ('Upbeat/Funshine', 0),
+    'managing-mischief': ('Comedy/Managing Mischief', 0),
     'going-bananas': ('Comedy/Going Bananas', 0),
     'hillbilly-swing': ('World/Hillbilly Swing', 0),
     'take-the-ride': ('Comedy/Take the Ride', 165),

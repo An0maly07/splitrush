@@ -23,7 +23,7 @@ All from [FreePD](https://freepd.com), released as CC0 1.0, via [this copy](http
 
 | Song | Composer | Heard |
 | --- | --- | --- |
-| Funshine | Kevin MacLeod | Menu and results |
+| Managing Mischief | Bryan Teoh | Menu and results |
 | Going Bananas, Take the Ride, Wakka Wakka, Busybody | Bryan Teoh | Races |
 | Hillbilly Swing, Village Tarantella | Kevin MacLeod | Races |
 | Pickled Pink, City Sunshine | Kevin MacLeod | Exploring |

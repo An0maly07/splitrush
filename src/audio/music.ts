@@ -2,7 +2,7 @@ export type Mood = 'menu' | 'race' | 'explore';
 
 /** Song files in public/music, with their names and composers. */
 const SONGS: Record<string, [title: string, by: string]> = {
-  'funshine': ['Funshine', 'Kevin MacLeod'],
+  'managing-mischief': ['Managing Mischief', 'Bryan Teoh'],
   'going-bananas': ['Going Bananas', 'Bryan Teoh'],
   'hillbilly-swing': ['Hillbilly Swing', 'Kevin MacLeod'],
   'take-the-ride': ['Take the Ride', 'Bryan Teoh'],
@@ -15,7 +15,7 @@ const SONGS: Record<string, [title: string, by: string]> = {
 };
 
 const SETS: Record<Mood, string[]> = {
-  menu: ['funshine'],
+  menu: ['managing-mischief'],
   race: ['going-bananas', 'hillbilly-swing', 'take-the-ride', 'wakka-wakka', 'busybody', 'village-tarantella'],
   explore: ['pickled-pink', 'city-sunshine', 'silly-boy'],
 };

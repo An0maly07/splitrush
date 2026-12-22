@@ -1,6 +1,6 @@
 {
   "name": "splitrush",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Split Rush, a browser kart racer",
   "scripts": {
     "test": "vitest run",
