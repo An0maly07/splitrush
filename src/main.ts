@@ -82,6 +82,10 @@ class Game {
     this.controls.active = s === 'race';
   }
 
+  prepare() {
+    return this.view.prepare(RACERS);
+  }
+
   private setRace(bots: number, roam = false) {
     this.roaming = roam;
     document.body.classList.toggle('roam', roam);
@@ -493,6 +497,9 @@ async function boot() {
     await loadSurfaces(8);
     const game = new Game();
     if (import.meta.env.DEV) Object.assign(window, { rushGame: game });
+    // Make the other racers while the menu is up, so that a race starts at once.
+    const more = () => { if (game.prepare()) setTimeout(more, 180); };
+    setTimeout(more, 600);
   } catch (err) {
     console.error(err);
     $('loading').lastElementChild!.textContent = 'This browser could not start 3D graphics. Try updating it, or turn on hardware acceleration.';

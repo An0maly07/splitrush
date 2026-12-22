@@ -74,6 +74,7 @@ export class View {
   private readonly world: World;
   private readonly sun = new THREE.DirectionalLight('#FFF0D8', 3.6);
   private seats: Seat[] = [];
+  private readonly models = new Map<string, RacerModel>();
   private readonly fx = new Particles();
   private readonly boxes: THREE.InstancedMesh;
   private readonly jellies: THREE.InstancedMesh;
@@ -177,13 +178,24 @@ export class View {
     this.fx.material.uniforms.uScale.value = h * this.renderer.getPixelRatio() * 0.75;
   }
 
+  /** Models take a while to make, so each is made once and kept. */
+  private model(style: RacerStyle) {
+    let m = this.models.get(style.id);
+    if (!m) this.models.set(style.id, m = buildRacer(style));
+    return m;
+  }
+
+  /** Makes one more model for later, if any is missing. */
+  prepare(styles: RacerStyle[]) {
+    const next = styles.find((s) => !this.models.has(s.id));
+    if (next) this.model(next);
+    return !!next;
+  }
+
   setRacers(styles: RacerStyle[]) {
-    for (const s of this.seats) {
-      this.scene.remove(s.m.root, s.shadow, s.bubble, s.balloon);
-      s.m.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-    }
+    for (const s of this.seats) this.scene.remove(s.m.root, s.shadow, s.bubble, s.balloon);
     this.seats = styles.map((style) => {
-      const m = buildRacer(style);
+      const m = this.model(style);
       const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.35, 24), new THREE.MeshBasicMaterial({ color: '#0B0D14', transparent: true, opacity: 0.3, depthWrite: false }));
       shadow.rotation.order = 'YXZ';
       const bubble = new THREE.Mesh(
@@ -197,7 +209,7 @@ export class View {
       bubble.visible = false;
       const balloon = buildBalloon(style.accent);
       this.scene.add(m.root, shadow, bubble, balloon);
-      return { style, m, shadow, bubble, casts: true, squash: 0, squashV: 0, roll: 0, hop: 0, hatT: 0, throwT: 0, cheer: 0, yaw: 0, bank: 0, heave: 0, heaveV: 0, droop: 0, droopV: 0, long: 0, longV: 0, balloon, balloonT: 0, camber: 0 };
+      return { style, m, shadow, bubble, casts: false, squash: 0, squashV: 0, roll: 0, hop: 0, hatT: 0, throwT: 0, cheer: 0, yaw: 0, bank: 0, heave: 0, heaveV: 0, droop: 0, droopV: 0, long: 0, longV: 0, balloon, balloonT: 0, camber: 0 };
     });
     this.fx.clear();
     this.camReady = false;

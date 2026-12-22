@@ -15,6 +15,9 @@ interface Lump {
   cut: boolean;
   low: V3;
   high: V3;
+  /** A ball around it all, to skip what is too far away to matter. */
+  middle: V3;
+  reach: number;
 }
 
 /**
@@ -40,7 +43,7 @@ export class Clay {
   }
 
   private put(colour: string, far: Measure, p: V3, reach: number, cut: boolean) {
-    this.lumps.push({ far, colour: new THREE.Color(colour), surface: this.surface, fuzz: this.fuzz, melt: this.melt, cut, low: p.map((v) => v - reach) as V3, high: p.map((v) => v + reach) as V3 });
+    this.lumps.push({ far, colour: new THREE.Color(colour), surface: this.surface, fuzz: this.fuzz, melt: this.melt, cut, low: p.map((v) => v - reach) as V3, high: p.map((v) => v + reach) as V3, middle: p, reach });
     return this;
   }
 
@@ -101,7 +104,10 @@ export class Clay {
   far(x: number, y: number, z: number) {
     let d = 1e3;
     for (const l of this.lumps) {
-      const e = l.far(x, y, z), k = l.melt;
+      const k = l.melt, m = l.middle, a = x - m[0], b = y - m[1], c = z - m[2], reach = l.reach + (l.cut ? k - d : d + k);
+      // Nearer than this it cannot be.
+      if (reach < 0 || a * a + b * b + c * c > reach * reach) continue;
+      const e = l.far(x, y, z);
       if (l.cut) {
         const h = Math.max(0, k - Math.abs(-e - d)) / k;
         d = Math.max(d, -e) + (h * h * k) / 4;
@@ -176,6 +182,9 @@ export class Clay {
     const pos: number[] = [], nor: number[] = [], col: number[] = [], lay: number[] = [], card: number[] = [], idx: number[] = [];
     const who = new Int32Array(nx * ny * nz).fill(-1), p = new THREE.Vector3(), q = new THREE.Vector3(), tint = new THREE.Color();
     for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const c0 = at(i, j, k), up = nx, over = nx * ny, inner = field[c0] < 0;
+      if (field[c0 + 1] < 0 === inner && field[c0 + up] < 0 === inner && field[c0 + up + 1] < 0 === inner && field[c0 + over] < 0 === inner
+        && field[c0 + over + 1] < 0 === inner && field[c0 + over + up] < 0 === inner && field[c0 + over + up + 1] < 0 === inner) continue;
       // One point per cell the skin passes through, in the middle of where it crosses the edges.
       let hits = 0;
       p.set(0, 0, 0);
@@ -198,7 +207,9 @@ export class Clay {
       // Colours melt too, but over a shorter way than the shapes.
       let d = 1e3, fuzz = 0, surface: Surface = 'paint';
       for (const l of this.lumps) {
-        const e = l.far(p.x, p.y, p.z), m = l.melt * 0.45, other = l.cut ? -e : e;
+        const m = l.melt * 0.45, gap = Math.hypot(p.x - l.middle[0], p.y - l.middle[1], p.z - l.middle[2]) - l.reach;
+        if (l.cut ? -gap < d - m : gap > d + m) continue;
+        const e = l.far(p.x, p.y, p.z), other = l.cut ? -e : e;
         const h = l.cut ? THREE.MathUtils.smoothstep(other - d, -m, m) : THREE.MathUtils.smoothstep(d - other, -m, m);
         tint.lerp(l.colour, h);
         fuzz += (l.fuzz - fuzz) * h;
