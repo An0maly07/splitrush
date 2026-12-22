@@ -34,7 +34,7 @@ export const HAZE = { colour: '#B9D3E6', near: 160, far: 4200 };
 // ---- Surfaces ----
 
 /** Tiles in surfaces.webp, from the top. */
-const TILES = ['paint', 'grass', 'leaf', 'bark', 'fur', 'knit', 'shingle', 'brick', 'cap', 'rock', 'plank', 'asphalt', 'sand', 'rubber', 'dirt'] as const;
+export const TILES = ['paint', 'grass', 'leaf', 'bark', 'fur', 'knit', 'shingle', 'brick', 'cap', 'rock', 'plank', 'asphalt', 'sand', 'rubber', 'dirt'] as const;
 
 interface Surfacing {
   /** Which tile it shows, how often that repeats per metre, how strongly its colours show, and how deep it is. */
@@ -44,7 +44,7 @@ interface Surfacing {
 }
 
 /** What things are made of. The order is stored in the models, so add new ones at the end. */
-const SURFACES = {
+export const SURFACES = {
   paint: { tile: 'paint', scale: 0.5, force: 1, relief: 0.25, rough: 0.42, coat: 1 },
   grass: { tile: 'grass', scale: 0.4, force: 1, relief: 1, rough: 0.92 },
   leaf: { tile: 'leaf', scale: 0.42, force: 1, relief: 1.2, rough: 0.7 },
