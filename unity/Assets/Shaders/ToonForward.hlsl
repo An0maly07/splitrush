@@ -98,7 +98,7 @@ half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
     colour *= paint.rgb;
     relief = paint.a / PAINT_SCALE[kind] * 0.05;
     // Smooth paint shines, mushroom caps a little less. Leaves let the sun through.
-    s.gloss = kind == 0 ? 0.8 : kind == 8 ? 0.45 : kind == 13 ? 0.25 : 0.0;
+    s.gloss = kind == 0 ? 0.8 : kind == 8 ? 0.45 : 0.0;
     s.leafy = kind == 1 || kind == 2 ? 1.0 : 0.0;
     #endif
 #endif

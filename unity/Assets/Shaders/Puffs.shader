@@ -34,6 +34,10 @@ Shader "Split Rush/Puffs"
                 // Puffs shrink away right in front of the lens.
                 float size = min(v.look.x * 0.75 / max(0.5, depth), 0.22) * smoothstep(2.6, 5.5, depth);
                 o.position.xy += v.corner * float2(_ScreenParams.y / _ScreenParams.x, 1.0) * size * 2.0 * depth;
+                // Drawn a little nearer than it is, so the ground never cuts a puff off in a straight line.
+                float3 eye = _WorldSpaceCameraPos - v.centre;
+                float4 nearer = TransformWorldToHClip(v.centre + normalize(eye) * min(v.look.x * 1.2, length(eye) * 0.4));
+                o.position.z = nearer.z / nearer.w * o.position.w;
                 o.p = v.corner;
                 o.tint = SRGBToLinear(v.tint.rgb);
                 o.look = v.look.yz;

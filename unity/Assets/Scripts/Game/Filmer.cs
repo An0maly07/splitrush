@@ -55,6 +55,8 @@ namespace SplitRush
             foreach (var (name, from, to) in Views)
             {
                 fixedView = (from, to);
+                // The lens moves at the start of the next frame.
+                yield return null;
                 yield return Shoot(name);
             }
             Time.captureDeltaTime = 0;
@@ -67,16 +69,19 @@ namespace SplitRush
             while (pending != null) yield return null;
         }
 
+        /// <summary>Moves the lens after the game has, and before the island picks what is in sight.</summary>
+        private void Update()
+        {
+            if (!(fixedView is var (from, to))) return;
+            view.cam.transform.position = Flip.Point(from);
+            view.cam.transform.LookAt(Flip.Point(to));
+            Look.Share(view.cam.transform.position);
+        }
+
         /// <summary>Runs last, once everything has been handed over to be drawn this frame.</summary>
         private void LateUpdate()
         {
             if (pending == null) return;
-            if (fixedView is var (from, to))
-            {
-                view.cam.transform.position = Flip.Point(from);
-                view.cam.transform.LookAt(Flip.Point(to));
-                Look.Share(view.cam.transform.position);
-            }
             var picture = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             RenderPipeline.SubmitRenderRequest(view.cam, new UniversalRenderPipeline.SingleCameraRequest { destination = picture });
