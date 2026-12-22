@@ -88,8 +88,8 @@ export class Bot {
       }
     } else {
       const d = me.drift || Math.sign(turn);
-      steer = me.drift === 0 ? d : clamp((d * turn - TUNE.driftBase) / TUNE.driftRange, -1, 1) * d;
-      if (d * turn < 0.02 || (me.tier >= 1 && Math.abs(bend) < 1 / 220) || me.tier === 3 || me.speed < 22) {
+      steer = me.drift === 0 ? d : clamp((d * turn - me.driftTurn) / TUNE.driftRange, -1, 1) * d;
+      if (d * turn < 0.02 || (me.tier >= 1 && Math.abs(bend) < 1 / 220) || me.speed < 22) {
         this.drifting = false;
         this.driftWait = 0.7;
       }

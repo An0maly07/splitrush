@@ -18,16 +18,25 @@ export const TUNE = {
   turnBrake: 1.35,
   turnScrub: 0.07,
   driftMinSpeed: 19,
-  driftBase: 0.56,
-  driftRange: 0.64,
-  driftAngle: 0.4,
-  driftKick: 6.5,
-  /** The back end whips round as a drift begins, then settles: extra angle and seconds. */
-  driftSwing: 0.72,
-  driftSwingTime: 1.15,
-  /** Seconds of charge for each tier, and the boost each one pays out. */
-  driftTiers: [1.25, 3.2, 5.3],
-  driftBoosts: [0.62, 1.67, 2.63],
+  /** A drift follows the bend by itself, between these turning rates. Steering tightens or widens it by the range. */
+  driftLeast: 0.05,
+  driftMost: 1.8,
+  /** How many seconds ahead it looks for the bend. */
+  driftSight: 0.4,
+  /** Closer to the edge of the road than this, a drift leans back in. */
+  driftRoom: 7,
+  driftRange: 0.45,
+  /** Turning rate of a drift away from the road, where there is no bend to follow. */
+  driftFree: 0.5,
+  /** How far the back end hangs out, and a small sideways push as it lets go. */
+  driftAngle: 0.27,
+  driftKick: 2,
+  /** A little extra angle as a drift begins, and for how many seconds. */
+  driftSwing: 0.14,
+  driftSwingTime: 0.7,
+  /** Seconds of charge for each tier, and the boost each one pays out. Short bends give one, long bends all three. */
+  driftTiers: [0.7, 1.5, 2.5],
+  driftBoosts: [0.5, 1, 1.7],
   driftPower: 0.78,
   boostTop: 1.32,
   boostAccel: 125,
@@ -116,6 +125,8 @@ export class Kart {
   drift = 0;
   /** Seconds since this drift began. */
   driftAge = 0;
+  /** How hard this drift turns by itself, before any steering. */
+  driftTurn = 0;
   charge = 0;
   tier = 0;
   private driftHeld = false;
@@ -203,6 +214,7 @@ export class Kart {
     const easing = steerIn === 0 || Math.sign(steerIn) !== Math.sign(this.steer) ? TUNE.steerOut : TUNE.steerIn;
     this.steer = lerp(this.steer, steerIn, damp(easing, dt));
 
+    this.driftTurn = this.follow(track);
     this.drifting(dt, input, steerIn, emit);
     this.accelerate(dt, input, control);
     this.turn(dt, input);
@@ -270,6 +282,19 @@ export class Kart {
     this.hopping = false;
   }
 
+  /** The turning rate that carries a drift round the bend ahead in the lane it is in, but not onto the grass. */
+  private follow(track: Track) {
+    if (this.drift === 0) return 0;
+    if (this.spot.off > 12) return TUNE.driftFree;
+    const v = Math.min(this.speed, TUNE.topSpeed), at = this.spot.s + 4 + this.speed * TUNE.driftSight;
+    const p = track.main.at(mod(at, track.length)), room = p.hw - TUNE.driftRoom, l = clamp(this.spot.l, -room, room);
+    const x = p.x + p.rx * l - this.x, z = p.z + p.rz * l - this.z;
+    const right = -angDiff(Math.atan2(x, z), this.dir);
+    // Near the edge it leans back towards the road, even against the stick.
+    const least = Math.abs(this.spot.l) > room ? -TUNE.driftRange : TUNE.driftLeast;
+    return clamp(((2 * v * Math.sin(clamp(right, -1.5, 1.5))) / Math.max(4, Math.hypot(x, z))) * this.drift, least, TUNE.driftMost);
+  }
+
   private drifting(dt: number, input: Input, steer: number, emit: (e: GameEvent) => void) {
     const pressed = input.drift && !this.driftHeld;
     this.driftHeld = input.drift;
@@ -304,7 +329,8 @@ export class Kart {
     if (this.grounded) {
       const tight = steer * this.drift;
       const onGrass = this.spot.surface === 'road' ? 1 : 0.5;
-      this.charge += dt * onGrass * (tight > -0.3 ? 1 : 0.6);
+      // Faster karts are through a bend sooner, so they charge sooner too.
+      this.charge += dt * this.pace * onGrass * (tight > -0.3 ? 1 : 0.6);
       const tier = TUNE.driftTiers.filter((t) => this.charge >= t).length;
       if (tier > this.tier) {
         this.tier = tier;
@@ -356,7 +382,7 @@ export class Kart {
     const v = Math.abs(this.speed);
     let rate: number;
     if (this.drift !== 0) {
-      rate = this.drift * (TUNE.driftBase + TUNE.driftRange * this.steer * this.drift);
+      rate = this.drift * (this.driftTurn + TUNE.driftRange * this.steer * this.drift);
     } else {
       rate = this.steer * lerp(TUNE.turnSlow, TUNE.turnFast, smooth(9, 48, v)) * clamp(v / 4, 0, 1) * Math.sign(this.speed || 1);
       if (input.brake > 0.1 && this.speed > 5) rate *= TUNE.turnBrake;

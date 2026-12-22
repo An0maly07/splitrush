@@ -158,7 +158,7 @@ describe('driving', () => {
       k.step(DT, go, flat, () => {});
       return { tier, boost: k.boost };
     };
-    const [a, b, c, d] = [0.8, 2, 4, 6].map(boostAfter);
+    const [a, b, c, d] = [0.5, 1, 2, 3].map(boostAfter);
     expect([a.tier, b.tier, c.tier, d.tier]).toEqual([0, 1, 2, 3]);
     expect(a.boost).toBe(0);
     expect(c.boost).toBeGreaterThan(b.boost);
