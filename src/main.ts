@@ -277,7 +277,7 @@ class Game {
     const tips = [
       'Hold drift while turning. Sparks go teal, tangerine, then lilac. Let go for a bigger boost each time.',
       'Tap drift in the air for a trick, and land with a boost.',
-      'Steer into a drift to charge sparks faster. Steer out of it to run wide.',
+      'A drift follows the bend by itself. Steer in to cut closer, or steer out to run wide.',
       'Hold drift and a direction as you land to slide straight into the next bend.',
       'Tap the brake in a bend to tuck the nose in.',
       'Start holding the gas just as the countdown reaches 1.',

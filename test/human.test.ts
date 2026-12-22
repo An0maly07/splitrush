@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Input, Power } from '../src/sim/kart';
+import { POWERS, type Input, type Power } from '../src/sim/kart';
 import { Bot } from '../src/sim/bots';
 import { Rng, angDiff, lerp, mod } from '../src/sim/math';
 import { DT, Race } from '../src/sim/race';
@@ -53,6 +53,31 @@ it('stays drivable at 200 horsepower', () => {
   const fast = SEEDS.slice(0, 3).map((s) => drive(200, true, s));
   expect(Math.max(...fast.map((r) => r.time))).toBeLessThan(140);
   expect(mean(fast.map((r) => r.walls))).toBeLessThan(5);
+});
+
+it('carries a held drift round every bend without steering', () => {
+  for (const power of POWERS) {
+    const race = new Race(track, { seed: 4, bots: 0, power });
+    const me = race.karts[0];
+    let hold = false, off = 0, slide = 0, walls = 0;
+    while (!me.finished && race.time < 330) {
+      let bend = 0;
+      for (let d = 1; d < 10; d++) bend += track.main.at(mod(me.spot.s + d * Math.max(4, me.speed / 14), track.length)).k / 9;
+      hold = Math.abs(bend) > (hold ? 1 / 200 : 1 / 110) && (me.drift === 0 || Math.sign(bend) === me.drift);
+      const p = track.place(me.spot.s + 9 + me.speed * 0.45, 0);
+      const err = -angDiff(Math.atan2(p.x - me.x, p.z - me.z), me.dir);
+      const steer = me.drift !== 0 ? 0 : hold ? Math.sign(bend) : Math.max(-1, Math.min(1, err * 4));
+      race.step(new Map([[0, { steer, throttle: 1, brake: 0, drift: hold, item: false, flip: false, look: false }]]));
+      if (me.spot.off > 0.5) off += DT;
+      slide = Math.max(slide, Math.abs(me.slide));
+      walls += race.events.splice(0).filter((e) => e.type === 'wall').length;
+    }
+    if (process.env.SHOW) console.log(power, 'hands off', me.finished.toFixed(1), 'off road', off.toFixed(1), 'slide', slide.toFixed(2));
+    expect(me.finished).toBeGreaterThan(0);
+    expect(walls).toBe(0);
+    expect(off).toBeLessThan(4);
+    expect(slide).toBeLessThan(0.6);
+  }
 });
 
 /** The same steady driver alone on the track, with and without drifting. */

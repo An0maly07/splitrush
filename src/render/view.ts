@@ -326,7 +326,7 @@ export class View {
     s.yaw = heading;
     // The inside wheels lift as a drift begins, with the kart balanced on the outer pair.
     s.bank = lerp(s.bank, k.drift * k.swing, damp(14, dt));
-    root.position.set(x, y + Math.abs(Math.sin(s.bank * 0.27)) * 0.98, z);
+    root.position.set(x, y + Math.abs(Math.sin(s.bank * 0.1)) * 0.98, z);
     const spinning = k.spin > 0 ? (1 - Math.pow(1 - k.spin / 1.15, 2)) * Math.PI * 4 : 0;
     s.hop = Math.max(0, s.hop - dt * 1.7);
     const trick = s.hop > 0 ? (1 - s.hop) * Math.PI * 2 : 0;
@@ -336,7 +336,7 @@ export class View {
     const nose = low ? Math.atan2(under(sin, cos) - under(-sin, -cos), 2) : 0;
     const side = low ? Math.atan2(under(cos, -sin) - under(-cos, sin), 2) : 0;
     s.camber = lerp(s.camber, k.grounded ? clamp(side, -0.6, 0.6) : 0, damp(14, dt));
-    root.rotation.set(0, heading - k.slide + spinning + trick, s.camber - s.bank * 0.27, 'YXZ');
+    root.rotation.set(0, heading - k.slide + spinning + trick, s.camber - s.bank * 0.1, 'YXZ');
     const v = Math.max(6, Math.abs(k.speed));
     const pitch = clamp(-Math.atan2(k.vy, v) * (k.grounded ? 1 : 0.5), -0.5, 0.5);
     const rate = damp(k.grounded ? 18 : 7, dt);
@@ -380,7 +380,7 @@ export class View {
     const jig = happy ? Math.abs(Math.sin(this.time * 9)) : 0;
     driver.position.y = 0.62 + jig * 0.4 + s.heave * 0.8 + Math.max(0, s.squash) * 0.35;
     driver.scale.set(1 - s.squash * 0.2, 1 + s.squash * 0.45, 1 - s.squash * 0.2);
-    driver.rotation.set(k.boost > 0 ? 0.16 : 0, happy ? Math.sin(this.time * 4.5) * 0.5 : 0, k.steer * 0.1 + k.drift * 0.14 + s.bank * 0.42);
+    driver.rotation.set(k.boost > 0 ? 0.16 : 0, happy ? Math.sin(this.time * 4.5) * 0.5 : 0, k.steer * 0.1 + k.drift * 0.14 + s.bank * 0.16);
     heads.forEach((h, i) => {
       const sulk = race.time > 0 && k.finished && k.place > 4 && !happy;
       h.rotation.set(
@@ -455,7 +455,7 @@ export class View {
         if (k.tier && often(50)) this.fx.emit(a, y + 0.3, b, vx, 0, vz, Math.random() < 0.4 ? C.cream : SPARK[k.tier], 0.75 + k.tier * 0.18 + Math.random() * 0.4, 0.1);
         if (k.tier && often(40 + k.tier * 14)) this.fx.emit(a, y + 0.25, b, vx * 0.72 + r(7), 2 + Math.random() * 5, vz * 0.72 + r(7), SPARK[k.tier], 0.5 + k.tier * 0.12, 0.32, { gravity: 16, star: true });
       }
-      if (k.driftAge < 1 && often(60)) {
+      if (k.driftAge < 0.5 && often(45)) {
         // A thick plume off the outside back wheel as the kart whips round.
         const [a, b] = at(-k.drift, 1.3);
         this.fx.emit(a, y + 0.35, b, vx * 0.25 + r(3), 1 + Math.random() * 1.5, vz * 0.25 + r(3), Math.random() < 0.5 ? '#F6F2FF' : '#E3DAF5', 0.9, 0.55, { grow: 1.6 });
@@ -593,7 +593,7 @@ export class View {
       this.camReady = false;
     } else {
       // The camera follows where the kart is going a beat late, so the kart visibly turns and slides on screen.
-      const target = k.dir - k.slide * 0.22;
+      const target = k.dir - k.slide * 0.12;
       if (!this.camReady) this.camYaw = k.dir;
       this.camYaw += angDiff(target, this.camYaw) * damp(4.6, dt);
       const flip = shot === 'back' ? Math.PI : 0;
