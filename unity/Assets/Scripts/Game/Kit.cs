@@ -63,7 +63,7 @@ namespace SplitRush
         /// <summary>A filled shape with an ink line round it, standing on a thick ink edge. Returns the filling.</summary>
         public Image Panel(Transform parent, string name, Vector2 corner, float x, float y, float w, float h, Color colour, float radius, float edge = 7)
         {
-            var ink = Shape(parent, name, corner, x, y - edge * corner.y, w, h + edge, Tint.Ink, radius);
+            var ink = Shape(parent, name, corner, x, y, w, h + edge, Tint.Ink, radius);
             return Shape(ink.transform, "Fill", Top, 0, -Line, w - Line * 2, h - Line * 2, colour, radius - Line);
         }
 
