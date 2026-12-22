@@ -1,407 +1,372 @@
-"""Paints every surface texture in Split Rush. Nothing is downloaded or traced.
+"""Makes every surface texture in the game.
 
-    pip install numpy opencv-python-headless
+    pip install numpy scipy opencv-python-headless
     python3 tools/textures.py            # writes src/textures/*.webp
 
-paint.webp holds one 512 px tile per surface, stacked top to bottom. Its colours
-multiply the colour of whatever they are put on: mid grey leaves it alone.
-bumps.webp holds the matching heights. The order must match LAYERS in toon.ts.
+surfaces.webp holds one 512 px tile per surface, stacked top to bottom. Its colours multiply the colour of whatever they
+are put on: mid grey leaves it alone. heights.webp holds the matching heights, which the game turns into slopes, gloss
+and shade when it loads. The order must match TILES in src/render/surfaces.ts.
 """
+import json
 import os
+import tempfile
+import urllib.request
 import cv2
 import numpy as np
+from scipy.spatial import cKDTree
 
 N = 512
-S = 2 * N  # paint at double size, then shrink for clean edges
+S = 2 * N  # drawn at double size, then shrunk for clean edges
 rng = np.random.default_rng(7)
-OUT = os.path.join(os.path.dirname(__file__), "..", "src", "textures")
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "..", "src", "textures")
+YY, XX = np.mgrid[0:S, 0:S].astype(np.float32)
 
 
-def noise(size, cells, octaves=4, seed=0):
-    """Smooth tiling noise from 0 to 1."""
+def noise(cells, octaves=5, seed=0, fall=0.5, size=S):
+    """Smooth tiling noise, centred on nothing and roughly from -1 to 1."""
     r = np.random.default_rng(seed)
-    cells = 2 ** round(np.log2(cells))  # so it tiles exactly
-    out, amp, total = np.zeros((size, size), np.float32), 1.0, 0.0
+    out, amp = np.zeros((size, size), np.float32), 1.0
     for o in range(octaves):
         c = cells * 2**o
-        g = r.random((c, c), dtype=np.float32)
-        g = np.pad(g, 2, mode="wrap")
+        if c > size // 2:
+            break
+        g = np.pad(r.standard_normal((c, c)).astype(np.float32), 2, mode="wrap")
         k = size // c
-        big = cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)
-        out += amp * big[2 * k:2 * k + size, 2 * k:2 * k + size]
-        total += amp
-        amp *= 0.5
-    out /= total
-    return np.clip((out - out.min()) / (np.ptp(out) + 1e-6), 0, 1)
+        out += amp * cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)[2 * k:2 * k + size, 2 * k:2 * k + size]
+        amp *= fall
+    return out / (np.abs(out).max() + 1e-6)
 
 
-def tone(t):
-    """Darker is cooler, lighter is warmer, like mixing paint."""
-    t = np.asarray(t, np.float32)
-    return np.stack([128 * (1 + 0.52 * t), 128 * (1 + 0.46 * t), 128 * (1 + 0.34 * t)], -1)
+def blur(a, r):
+    p = int(r * 4) + 2
+    q = np.pad(a, [(p, p), (p, p)] + [(0, 0)] * (a.ndim - 2), mode="wrap")
+    return cv2.GaussianBlur(q, (0, 0), r)[p:-p, p:-p]
 
 
-class Tile:
-    def __init__(self, base=0.0, height=0.3):
-        self.rgb = np.broadcast_to(tone(np.full((S, S), base)), (S, S, 3)).astype(np.float32).copy()
-        self.h = np.full((S, S), height, np.float32)
-
-    def wash(self, field, amount):
-        self.rgb *= 1 + (field[..., None] - 0.5) * 2 * amount * np.array([1.0, 0.95, 0.85], np.float32)
-
-    def poly(self, pts, col, height=None):
-        pts = np.asarray(pts, np.float32)
-        lo, hi = pts.min(0), pts.max(0)
-        for ox in (-S, 0, S):
-            for oy in (-S, 0, S):
-                if hi[0] + ox < 0 or lo[0] + ox > S or hi[1] + oy < 0 or lo[1] + oy > S:
-                    continue
-                q = np.round((pts + (ox, oy)) * 16).astype(np.int32)
-                cv2.fillPoly(self.rgb, [q], [float(v) for v in col], cv2.LINE_8, 4)
-                if height is not None:
-                    cv2.fillPoly(self.h, [q], float(height), cv2.LINE_8, 4)
-
-    def stroke(self, x, y, ang, length, width, bend, col, height=None, tip=0.0):
-        """One tapered brush stroke that starts wide and ends in a point."""
-        t = np.linspace(0, 1, 7)
-        a = ang + bend * t
-        px = x + np.cumsum(np.cos(a)) * length / 7
-        py = y + np.cumsum(np.sin(a)) * length / 7
-        w = width * 0.5 * ((1 - t) ** 0.6 * (1 - tip) + tip) * np.minimum(1, t * 6 + 0.35)
-        nx, ny = -np.sin(a) * w, np.cos(a) * w
-        self.poly(np.concatenate([np.stack([px + nx, py + ny], 1), np.stack([px - nx, py - ny], 1)[::-1]]), col, height)
-
-    def done(self, soften=0.0):
-        rgb = cv2.resize(self.rgb, (N, N), interpolation=cv2.INTER_AREA)
-        h = cv2.resize(self.h, (N, N), interpolation=cv2.INTER_AREA)
-        if soften:
-            pad = np.pad(h, 16, mode="wrap")
-            h = cv2.GaussianBlur(pad, (0, 0), soften)[16:-16, 16:-16]
-        rgb *= 128 / rgb.mean((0, 1), keepdims=True) * 0.5 + 0.5  # keep the average near neutral
-        return np.clip(rgb, 0, 255), np.clip(h, 0, 1)
+def unit(a):
+    return (a - a.min()) / (np.ptp(a) + 1e-6)
 
 
-def blob(cx, cy, rx, ry, rot=0.0, wob=0.0, n=22, k=2.0):
-    a = np.linspace(0, 2 * np.pi, n, endpoint=False)
-    r = 1 + wob * np.interp(a, np.linspace(0, 2 * np.pi, 8), np.r_[(q := rng.uniform(-1, 1, 7)), q[0]])
-    c, s = np.cos(a), np.sin(a)
-    x = np.sign(c) * np.abs(c) ** (2 / k) * rx * r
-    y = np.sign(s) * np.abs(s) ** (2 / k) * ry * r
-    return np.stack([cx + x * np.cos(rot) - y * np.sin(rot), cy + x * np.sin(rot) + y * np.cos(rot)], 1)
+def cells(points):
+    """For every pixel: distance to the two nearest points, and which is nearest. Wraps around."""
+    tree = cKDTree(points % S, boxsize=S)
+    d, who = tree.query(np.stack([XX, YY], -1).reshape(-1, 2) % S, k=2, workers=-1)
+    return d[:, 0].reshape(S, S).astype(np.float32), d[:, 1].reshape(S, S).astype(np.float32), who[:, 0].reshape(S, S)
+
+
+def finish(value, height, tint=None):
+    """Brightness around 1 and height from 0 to 1, as a tile whose average colour is neutral."""
+    rgb = np.repeat(value[..., None], 3, -1).astype(np.float32)
+    if tint is not None:
+        rgb = rgb * tint
+    rgb = cv2.resize(rgb, (N, N), interpolation=cv2.INTER_AREA)
+    rgb *= 1 / rgb.mean((0, 1), keepdims=True)
+    return np.clip(rgb * 128, 0, 255), cv2.resize(np.clip(height, 0, 1).astype(np.float32), (N, N), interpolation=cv2.INTER_AREA)
 
 
 def paint():
-    t = Tile()
-    t.wash(noise(S, 4, 5, 1), 0.07)
-    for _ in range(500):
-        v = rng.uniform(-0.12, 0.14)
-        t.stroke(*rng.uniform(0, S, 2), rng.normal(0.4, 0.25), rng.uniform(80, 260), rng.uniform(5, 16), rng.normal(0, 0.3), tone(v), 0.3 + v * 0.3)
-    t.rgb = cv2.addWeighted(t.rgb, 0.55, np.full_like(t.rgb, 128), 0.45, 0)
-    return t.done(1.2)
-
-
-def grass():
-    clump = noise(S, 5, 4, 2)
-    t = Tile(-0.42, 0.05)
-    t.wash(clump, 0.15)
-    for i in range(5200):
-        f = i / 5200
-        x, y = rng.uniform(0, S, 2)
-        c = clump[int(y) % S, int(x) % S]
-        v = -0.42 + 0.72 * f + (c - 0.5) * 0.45 + rng.normal(0, 0.07)
-        t.stroke(x, y, -np.pi / 2 + rng.normal(0, 0.5), rng.uniform(45, 105), rng.uniform(9, 17), rng.normal(0, 0.7), tone(v), 0.1 + 0.85 * f)
-    return t.done(0.8)
-
-
-def leaves():
-    t = Tile(-0.5, 0.0)
-    for i in range(1500):
-        f = i / 1500
-        x, y = rng.uniform(0, S, 2)
-        a, L = rng.uniform(0, 2 * np.pi), rng.uniform(44, 78)
-        W = L * rng.uniform(0.44, 0.6)
-        u = np.linspace(0, 1, 9)
-        w = np.sin(np.pi * u ** 0.8) * W / 2
-        ax, n = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)])
-        spine = np.array([x, y]) + np.outer(u * L, ax)
-        up, dn = spine + w[:, None] * n, spine - w[:, None] * n
-        v = -0.38 + 0.62 * f + rng.normal(0, 0.09)
-        t.poly(np.concatenate([up, dn[::-1]]) + (3, 7), tone(v - 0.42))
-        t.poly(np.concatenate([up, spine[::-1]]), tone(v + 0.1), 0.2 + 0.7 * f)
-        t.poly(np.concatenate([dn, spine[::-1]]), tone(v - 0.07), 0.12 + 0.7 * f)
-        t.stroke(*spine[0], a, L * 0.86, 4.5, 0, tone(v + 0.32))
-    return t.done(0.7)
-
-
-def bark():
-    t = Tile(-0.45, 0.0)
-    t.wash(noise(S, 4, 4, 3), 0.12)
-    for i in range(760):
-        f = i / 760
-        v = -0.35 + 0.6 * f + rng.normal(0, 0.09)
-        x, y, L = rng.uniform(0, S), rng.uniform(0, S), rng.uniform(150, 420)
-        w, b = rng.uniform(14, 36), rng.normal(0, 0.3)
-        t.stroke(x + 5, y, np.pi / 2, L, w, b, tone(v - 0.3), 0.1, 0.3)
-        t.stroke(x, y, np.pi / 2, L, w * 0.8, b, tone(v), 0.25 + 0.6 * f, 0.3)
-        t.stroke(x - w * 0.2, y + 12, np.pi / 2, L * 0.7, w * 0.22, b, tone(v + 0.22))
-    for _ in range(5):
-        x, y = rng.uniform(0, S, 2)
-        for r in range(4):
-            t.poly(blob(x, y, 62 - r * 15, 82 - r * 20, 0, 0.12), tone(0.14 - 0.17 * (r % 2) - r * 0.05), 0.75 - r * 0.15)
-    return t.done(1.0)
+    # Sprayed metal: almost flat, with the faint ripple that real paint has.
+    return finish(1 + noise(8, 5, 1) * 0.02, 0.5 + noise(32, 3, 2) * 0.05)
 
 
 def fur():
-    t = Tile(-0.36, 0.05)
-    flow = noise(S, 3, 3, 4)
-    for i in range(6200):
-        f = i / 6200
-        x, y = rng.uniform(0, S, 2)
-        a = np.pi / 2 + (flow[int(y), int(x)] - 0.5) * 2.4 + rng.normal(0, 0.2)
-        v = -0.32 + 0.56 * f + rng.normal(0, 0.07)
-        t.stroke(x, y, a, rng.uniform(42, 95), rng.uniform(7, 13), rng.normal(0, 0.55), tone(v), 0.1 + 0.8 * f)
-    return t.done(0.7)
+    # Every strand is a dot. How high it stands says how far up the coat it still shows.
+    p = rng.uniform(0, S, (5200, 2))
+    d1, _, who = cells(p)
+    length = rng.uniform(0.45, 1.0, len(p))[who]
+    clump = 0.75 + 0.25 * noise(8, 3, 3)
+    h = np.clip(1.2 - (d1 / 10) ** 1.8, 0, 1) * length * clump
+    return finish(1 + rng.normal(0, 0.09, len(p))[who] + noise(6, 3, 4) * 0.08, h)
 
 
 def knit():
-    t = Tile(-0.55, 0.0)
-    cols, rows = 12, 16
+    cols, rows = 16, 20
     w, h = S / cols, S / rows
-    for j in range(rows + 1):
-        for i in range(cols):
-            v = 0.08 + rng.normal(0, 0.05) + (0.07 if j % 4 == 0 else 0)
-            for k in (-1, 1):
-                cx, cy = (i + 0.5 + k * 0.235) * w, (j + 0.5) * h
-                t.poly(blob(cx + 2, cy + 5, w * 0.24, h * 0.74, -k * 0.42), tone(v - 0.42), 0.2)
-                t.poly(blob(cx, cy, w * 0.215, h * 0.69, -k * 0.42), tone(v), 0.72)
-                t.poly(blob(cx - 4, cy - 6, w * 0.08, h * 0.42, -k * 0.42), tone(v + 0.24), 0.95)
-    return t.done(1.6)
-
-
-def feathers():
-    t = Tile(-0.4, 0.0)
-    cols, rows = 7, 9
-    w, h = S / cols, S / rows
-    for j in range(rows, -2, -1):
-        for i in range(cols):
-            cx, cy = (i + 0.5 * (j % 2)) * w + rng.normal(0, 4), j * h + rng.normal(0, 4)
-            v = rng.normal(0.02, 0.06)
-            t.poly(blob(cx, cy + 9, w * 0.62, h * 1.06, 0, 0.03), tone(v - 0.45), 0.15)
-            t.poly(blob(cx, cy, w * 0.6, h * 1.0, 0, 0.03), tone(v + 0.12), 0.8)
-            t.poly(blob(cx, cy - 12, w * 0.5, h * 0.88, 0, 0.03), tone(v - 0.04), 0.6)
-            for q in range(-5, 6):
-                t.stroke(cx, cy - h * 0.35 + abs(q) * 5, np.pi / 2 - q * 0.17, h * 1.1, 4, 0, tone(v - 0.17 if q % 2 else v + 0.06))
-            t.stroke(cx, cy - h * 0.8, np.pi / 2, h * 1.6, 8, 0, tone(v + 0.3), 0.9)
-    return t.done(1.0)
-
-
-def bricks():
-    t = Tile(-0.3, 0.15)
-    rows, cols = 8, 4
-    h, w = S / rows, S / cols
-    for j in range(rows):
-        for i in range(cols):
-            cx, cy = (i + 0.5 + 0.5 * (j % 2)) * w + rng.normal(0, 4), (j + 0.5) * h + rng.normal(0, 3)
-            v = rng.normal(0.04, 0.07)
-            rx, ry = w * 0.45 + rng.normal(0, 4), h * 0.41
-            t.poly(blob(cx, cy + 5, rx + 2, ry + 3, 0, 0.02, 30, 5), tone(v - 0.34), 0.3)
-            t.poly(blob(cx, cy, rx, ry, 0, 0.02, 30, 5), tone(v), 0.8)
-            t.poly(blob(cx - 3, cy - ry * 0.62, rx * 0.88, ry * 0.2, 0, 0.05, 24, 4), tone(v + 0.15), 0.9)
-            for _ in range(7):
-                q = rng.uniform(-1, 1, 2) * (rx * 0.7, ry * 0.6)
-                t.stroke(cx + q[0], cy + q[1], rng.normal(0, 0.2), rng.uniform(30, 90), rng.uniform(4, 9), 0, tone(v + rng.normal(0, 0.08)))
-    t.wash(noise(S, 4, 5, 5), 0.07)
-    return t.done(1.6)
+    height, strand = np.zeros((S, S), np.float32), np.zeros((S, S), np.float32)
+    for k in (-1, 1):
+        for shift in (0, 1):
+            u = (XX / w) % 1 - 0.5 - k * 0.235
+            v = ((YY / h - shift) % 2) - 1
+            a = -k * 0.42
+            x = u * w * np.cos(a) + v * h * np.sin(a)
+            y = -u * w * np.sin(a) + v * h * np.cos(a)
+            q = (x / (w * 0.27)) ** 2 + (y / (h * 0.86)) ** 2
+            bump = np.sqrt(np.clip(1 - q, 0, 1)) * (0.86 + 0.14 * np.cos(np.clip(y / h, -1, 1) * 2))
+            twist = np.sin((x * 1.6 + y * 1.0) * 0.55)
+            over = bump > height
+            height = np.where(over, bump, height)
+            strand = np.where(over, twist, strand)
+    fluff = noise(128, 3, 6)
+    height = np.clip(height + strand * 0.06 * (height > 0.1) + fluff * 0.05, 0, 1)
+    return finish(0.42 + 0.62 * height + strand * 0.06 + fluff * 0.06, height)
 
 
 def cap():
-    t = Tile(0, 0.4)
-    t.wash(noise(S, 4, 5, 6), 0.14)
-    for _ in range(420):
-        r = rng.uniform(6, 22)
-        v = rng.uniform(-0.2, 0.22)
-        t.poly(blob(*rng.uniform(0, S, 2), r * 1.3, r, rng.uniform(0, 3), 0.15), tone(v), 0.4 + v)
-    for _ in range(900):
-        t.stroke(*rng.uniform(0, S, 2), rng.normal(np.pi / 2, 0.12), rng.uniform(50, 150), rng.uniform(3, 7), rng.normal(0, 0.15), tone(rng.uniform(-0.17, 0.14)))
-    return t.done(2.0)
-
-
-def voronoi(n, seed, squash=1.0, grid=0):
-    """Distances to the two nearest of n points. With a grid, points sit in loose rows."""
-    r = np.random.default_rng(seed)
-    p = r.random((n, 2)) * S
-    if grid:
-        gx, gy = np.meshgrid(np.arange(grid), np.arange(grid))
-        gx = gx + 0.5 * (gy % 2)
-        p = (np.stack([gx, gy], -1).reshape(-1, 2) + 0.5 + r.uniform(-0.24, 0.24, (n, 2))) * S / grid
-        p %= S
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
-    d1 = np.full((S, S), 1e9, np.float32)
-    d2 = d1.copy()
-    who = np.zeros((S, S), np.int32)
-    for i, (x, y) in enumerate(p):
-        dx = np.abs(xx - x)
-        dy = np.abs(yy - y)
-        d = np.hypot(np.minimum(dx, S - dx), np.minimum(dy, S - dy) * squash)
-        near = d < d1
-        d2 = np.where(near, d1, np.minimum(d2, d))
-        d1 = np.where(near, d, d1)
-        who[near] = i
-    return d1, d2, who, p
-
-
-def rock():
-    d1, d2, who, p = voronoi(46, 8, 1.7)
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
-    r = np.random.default_rng(9)
-    tilt = r.normal(0, 1, (46, 2))
-    dx = (xx - p[who, 0] + S / 2) % S - S / 2
-    dy = (yy - p[who, 1] + S / 2) % S - S / 2
-    face = (dx * tilt[who, 0] + dy * tilt[who, 1]) / 420
-    edge = np.clip((d2 - d1) / 26, 0, 1)
-    v = -0.02 + r.normal(0, 0.09, 46)[who] + face * 0.55 - (1 - edge) * 0.36 + ((edge > 0.55) & (edge < 0.95) & (dy < 0)) * 0.13
-    v += (noise(S, 8, 5, 10) - 0.5) * 0.3
-    t = Tile()
-    t.rgb = tone(np.clip(v, -0.75, 0.6))
-    t.h = np.clip(edge * 0.6 + face * 0.7 + 0.2, 0, 1).astype(np.float32)
-    for _ in range(420):
-        t.stroke(*rng.uniform(0, S, 2), rng.normal(0.2, 0.3), rng.uniform(30, 90), rng.uniform(3, 7), 0, tone(rng.uniform(-0.1, 0.08)))
-    return t.done(1.3)
-
-
-def planks():
-    t = Tile(-0.6, 0.0)
-    n = 5
-    h = S / n
-    for j in range(n):
-        v = rng.normal(0.02, 0.1)
-        y0, y1 = j * h + 7, (j + 1) * h - 7
-        t.poly([(-40, y0), (S + 40, y0), (S + 40, y1), (-40, y1)], tone(v), 0.7)
-        for _ in range(80):
-            y = rng.uniform(y0 + 5, y1 - 5)
-            t.stroke(rng.uniform(0, S), y, rng.normal(0, 0.012), rng.uniform(160, 620), rng.uniform(3, 10), rng.normal(0, 0.02), tone(v + rng.choice([-0.22, -0.12, 0.12, 0.2])), 0.7 + rng.uniform(-0.18, 0.05))
-        t.poly([(-40, y0), (S + 40, y0), (S + 40, y0 + 8), (-40, y0 + 8)], tone(v + 0.28), 0.8)
-        kx, ky = rng.uniform(100, S - 100), (y0 + y1) / 2
-        for q in range(4):
-            t.poly(blob(kx, ky, 56 - q * 13, 32 - q * 8, 0, 0.1), tone(v - 0.05 - 0.13 * (q % 2) - q * 0.05), 0.6 - q * 0.08)
-        for x in (S * 0.06, S * 0.94):
-            t.poly(blob(x, ky + 3, 13, 13), tone(-0.6), 0.5)
-            t.poly(blob(x, ky, 12, 12), tone(-0.12), 0.9)
-            t.poly(blob(x - 3, ky - 4, 5, 4), tone(0.4))
-    return t.done(1.0)
-
-
-def asphalt():
-    t = Tile(0, 0.4)
-    t.wash(noise(S, 8, 5, 11), 0.08)
-    for i in range(3600):
-        r = rng.uniform(3, 11)
-        v = rng.normal(0, 0.12)
-        x, y = rng.uniform(0, S, 2)
-        if r > 7:
-            t.poly(blob(x + 1, y + 3, r, r * 0.8, 0, 0.2, 9), tone(v - 0.22))
-        t.poly(blob(x, y, r, r * 0.8, rng.uniform(0, 3), 0.2, 9), tone(v), 0.4 + v + r * 0.02)
-    return t.done(0.8)
-
-
-def sand():
-    t = Tile(0, 0.4)
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / S * 2 * np.pi
-    wave = np.sin(yy * 6 + np.sin(xx * 2) * 1.1 + np.sin(xx * 3 + 1) * 0.5)
-    t.rgb = tone(wave * 0.12 + (noise(S, 6, 5, 12) - 0.5) * 0.25)
-    t.h = (0.5 + wave * 0.35).astype(np.float32)
-    for _ in range(1500):
-        r = rng.uniform(2, 6)
-        t.poly(blob(*rng.uniform(0, S, 2), r, r, 0, 0.2, 7), tone(rng.normal(0, 0.2)))
-    for _ in range(46):
-        x, y = rng.uniform(0, S, 2)
-        r = rng.uniform(10, 24)
-        t.poly(blob(x + 2, y + 7, r * 1.25, r, 0, 0.15), tone(-0.38))
-        t.poly(blob(x, y, r * 1.25, r, 0, 0.15), tone(0.05), 0.9)
-        t.poly(blob(x - r * 0.3, y - r * 0.3, r * 0.6, r * 0.4, 0, 0.1), tone(0.3))
-    return t.done(1.2)
+    # Smooth, waxy skin with faint streaks and pores.
+    streak = blur(rng.standard_normal((S, S)).astype(np.float32), 2)
+    streak = cv2.resize(streak[:, ::8], (S, S), interpolation=cv2.INTER_CUBIC)
+    v = 1 + noise(4, 5, 9) * 0.12 + unit(streak) * 0.05
+    return finish(v, 0.5 + noise(16, 5, 10) * 0.28)
 
 
 def rubber():
-    t = Tile(-0.12, 0.2)
-    n = 8
-    w = S / n
-    for i in range(n):
-        for j in range(n):
-            for k in (0, 1):
-                x, y = (i + k * 0.5) * w, (j + k * 0.5) * w
-                t.poly(blob(x, y + 5, w * 0.36, w * 0.2, 0.5 if k else -0.5, 0, 24, 5), tone(-0.4), 0.2)
-                t.poly(blob(x, y, w * 0.35, w * 0.19, 0.5 if k else -0.5, 0, 24, 5), tone(0.12), 0.9)
-                t.poly(blob(x, y - 6, w * 0.28, w * 0.06, 0.5 if k else -0.5, 0, 20, 4), tone(0.4))
-    t.wash(noise(S, 8, 4, 13), 0.12)
-    return t.done(1.2)
+    v = 1 + noise(8, 6, 12) * 0.12 + noise(128, 2, 13) * 0.08
+    return finish(v, 0.5 + noise(64, 3, 14) * 0.25)
 
+
+SYNTHETIC = dict(paint=paint, fur=fur, knit=knit, cap=cap, rubber=rubber)
+
+# ---- Leaves, needles, blossom and grass blades: pictures with see-through edges, for cards ----
+
+class Card:
+    """One 512 px picture, drawn at double size."""
+
+    def __init__(self, seed):
+        self.rgb = np.full((S, S, 3), 90, np.float32)
+        self.a = np.zeros((S, S), np.float32)
+        self.r = np.random.default_rng(seed)
+
+    def poly(self, pts, colour):
+        q = np.round(np.asarray(pts) * 16).astype(np.int32)
+        cv2.fillPoly(self.rgb, [q], [float(c) for c in colour], cv2.LINE_AA, 4)
+        cv2.fillPoly(self.a, [q], 1.0, cv2.LINE_AA, 4)
+
+    def blade(self, spine, widths, light, warm=0.0):
+        """A tapering shape along a curve: one side lit, one side in shade, with a pale rib."""
+        spine = np.asarray(spine, np.float32)
+        d = np.gradient(spine, axis=0)
+        n = np.stack([-d[:, 1], d[:, 0]], 1) / (np.linalg.norm(d, axis=1, keepdims=True) + 1e-6)
+        w = np.asarray(widths, np.float32)[:, None]
+        left, right = spine + n * w, spine - n * w
+        c = np.array([1 + warm, 1.0, 1 - warm * 1.4]) * 128 * light
+        self.poly(np.concatenate([left, spine[::-1]]), c * 1.08)
+        self.poly(np.concatenate([right, spine[::-1]]), c * 0.88)
+        return left, right, c
+
+    def leaf(self, x, y, angle, length, fat, light, warm=0.0):
+        t = np.linspace(0, 1, 12)
+        bend = self.r.normal(0, 0.35)
+        a = angle + bend * t
+        spine = np.stack([x + np.cumsum(np.cos(a)) * length / 12, y + np.cumsum(np.sin(a)) * length / 12], 1)
+        w = length * fat * np.sin(np.pi * t ** 0.75) ** 0.8 * 0.5
+        left, right, c = self.blade(spine, w, light, warm)
+        for i in range(2, 10, 2):
+            for side in (left, right):
+                cv2.line(self.rgb, *(tuple(int(v * 16) for v in p) for p in (spine[i], side[min(11, i + 2)])), [float(v) for v in c * 1.14], 1, cv2.LINE_AA, 4)
+        cv2.polylines(self.rgb, [np.round(spine * 16).astype(np.int32)], False, [float(v) for v in c * 1.35], 2, cv2.LINE_AA, 4)
+
+    def stem(self, pts, width, light=0.62):
+        q = [np.round(np.asarray(pts) * 16).astype(np.int32)]
+        cv2.polylines(self.rgb, q, False, [128 * light * 1.15, 128 * light, 128 * light * 0.8], width, cv2.LINE_AA, 4)
+        cv2.polylines(self.a, q, False, 1.0, width, cv2.LINE_AA, 4)
+
+    def done(self):
+        # Spread the colours outwards, so no dark edge shows where the picture ends.
+        solid = (self.a > 0.6).astype(np.uint8)
+        _, near = cv2.distanceTransformWithLabels(1 - solid, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+        ys, xs = np.nonzero(solid)
+        table = np.zeros((near.max() + 1, 2), np.int64)
+        table[near[ys, xs]] = np.stack([ys, xs], 1)
+        full = self.rgb[table[near][..., 0], table[near][..., 1]]
+        small = lambda q: cv2.resize(q, (N, N), interpolation=cv2.INTER_AREA)
+        return np.clip(small(full), 0, 255), np.clip(small(self.a), 0, 1)
+
+
+def spray():
+    """A ball of leafy twigs, filling the square."""
+    c = Card(41)
+    jobs = []
+    for k in range(15):
+        a = k * 0.4189 + c.r.normal(0, 0.1)
+        L = S * (0.42 if k % 2 else 0.27) * c.r.uniform(0.92, 1.02)
+        t = np.linspace(0, 1, 9)[:, None]
+        bend = c.r.normal(0, 0.25)
+        pts = np.array([[S / 2, S / 2]]) + np.concatenate([np.cos(a + bend * t), np.sin(a + bend * t)], 1) * t * L
+        c.stem(pts, 7 if k % 2 else 9)
+        for i in range(1, 9):
+            for side in (-1, 1):
+                jobs.append((pts[i], a + bend * i / 8 + side * c.r.uniform(0.5, 1.2)))
+        jobs.append((pts[8], a))
+    order = c.r.permutation(len(jobs))
+    for n, i in enumerate(order):
+        (x, y), a = jobs[i]
+        f = n / len(jobs)
+        c.leaf(x, y, a, c.r.uniform(74, 112), c.r.uniform(0.44, 0.58), 0.62 + 0.55 * f + c.r.normal(0, 0.07), c.r.normal(0.03, 0.05))
+    return c.done()
+
+
+def bough():
+    """A drooping branch of needles, with its root at the bottom."""
+    c = Card(42)
+    twigs = [([[S / 2, S * 0.99], [S / 2 + 6, S * 0.5], [S / 2, S * 0.05]], 13)]
+    for i in range(15):
+        y = S * (0.91 - i * 0.057)
+        reach = S * 0.47 * (1 - (i / 15.5) ** 1.5) + 20
+        for side in (-1, 1):
+            r = reach * c.r.uniform(0.86, 1)
+            twigs.append(([[S / 2, y], [S / 2 + side * r * 0.5, y - r * 0.34], [S / 2 + side * r, y - r * 0.42]], 7))
+    for layer in range(3):
+        for pts, width in twigs:
+            p0, p1, p2 = map(np.array, pts)
+            L = np.linalg.norm(p2 - p0)
+            for _ in range(int(L * 0.42)):
+                t = c.r.uniform(0.02, 1)
+                q = (1 - t) ** 2 * p0 + 2 * t * (1 - t) * p1 + t * t * p2
+                d = 2 * (1 - t) * (p1 - p0) + 2 * t * (p2 - p1)
+                a = np.arctan2(d[1], d[0]) + c.r.choice([-1, 1]) * c.r.uniform(0.35, 1.0)
+                l = c.r.uniform(26, 50) * (1 - 0.3 * t)
+                e = q + np.array([np.cos(a), np.sin(a)]) * l
+                light = 0.55 + 0.26 * layer + c.r.normal(0, 0.1)
+                m = (q + e) / 2 + c.r.normal(0, 2, 2)
+                c.blade([q, m, e], [2.0, 3.0, 0.5], light, c.r.normal(0.02, 0.04))
+            if layer == 0:
+                c.stem(pts, width, 0.5)
+    return c.done()
+
+
+def blossom():
+    """Clusters of five-petalled flowers on thin twigs."""
+    c = Card(43)
+    spots = []
+    for k in range(13):
+        a = k * 0.4833
+        t = np.linspace(0, 1, 7)[:, None]
+        pts = np.array([[S / 2, S / 2]]) + np.concatenate([np.cos(a + 0.2 * t), np.sin(a + 0.2 * t)], 1) * t * S * (0.42 if k % 2 else 0.3)
+        c.stem(pts, 7, 0.45)
+        for i in range(1, 7):
+            for _ in range(4):
+                spots.append(pts[i] + c.r.normal(0, 34, 2))
+    for n, (x, y) in enumerate(np.array(spots)[c.r.permutation(len(spots))]):
+        f, R, turn = n / len(spots), c.r.uniform(24, 36), c.r.uniform(0, 7)
+        light = 0.72 + 0.42 * f + c.r.normal(0, 0.05)
+        for i in range(5):
+            b = turn + i * 1.2566
+            c.leaf(x, y, b, R, 0.85, light * c.r.uniform(0.93, 1.07))
+        cv2.circle(c.rgb, (int(x), int(y)), 6, [150.0, 95.0, 60.0], -1, cv2.LINE_AA)
+    return c.done()
+
+
+def blades():
+    """A clump of grass."""
+    c = Card(44)
+    n = 150
+    for i in range(n):
+        f = i / n
+        x = S * (0.5 + np.clip(c.r.normal(0, 0.17), -0.42, 0.42))
+        lean = (x / S - 0.5) * 0.7 + c.r.normal(0, 0.3)
+        H = S * c.r.uniform(0.4, 0.95) * (1 - 0.4 * f)
+        t = np.linspace(0, 1, 12)
+        spine = np.stack([np.clip(x + lean * H * 0.75 * t ** 1.8, 8, S - 8), S * 1.0 - H * t * (1 - 0.12 * t * abs(lean))], 1)
+        w = c.r.uniform(5, 10) * (1 - t) ** 0.7
+        light = 0.62 + 0.5 * f + c.r.normal(0, 0.07)
+        c.blade(spine, w, light, c.r.normal(0.05, 0.06))
+    # Darker near the ground, where the light does not reach.
+    c.rgb *= np.interp(YY / S, [0, 0.55, 1], [1.12, 1.0, 0.5])[..., None]
+    return c.done()
+
+
+CARDS = [spray, bough, blossom, blades]
+
+# ---- The road and its kerbs, in full colour ----
 
 def road():
-    """Lilac flagstones with a worn driving line and painted dashes. Full colour."""
-    d1, d2, who, _ = voronoi(324, 21, 1.0, 18)
-    r = np.random.default_rng(22)
-    base = np.array([184, 170, 220], np.float32)
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / S
-    warp = (noise(S, 16, 4, 23) - 0.5) * 8
-    # Rounded corners: stones shrink where three meet.
-    edge = np.clip((d2 - d1 - np.clip(d1 - 31, 0, 32) * 0.35 + warp) / 12, 0, 1)
-    v = r.normal(0, 0.032, 324)[who] - (1 - edge) * 0.13 + ((edge > 0.6) & (edge < 1)) * 0.045
-    v += (noise(S, 8, 6, 24) - 0.5) * 0.12
-    lane = np.exp(-(((xx - 0.31) / 0.1) ** 2)) + np.exp(-(((xx - 0.69) / 0.1) ** 2))
-    v -= lane * 0.055 * (0.7 + 0.6 * noise(S, 4, 4, 25))
-    v += np.where(np.sin(yy * 2 * np.pi) > 0, 0.055, -0.02)
-    v -= np.clip(np.abs(xx - 0.5) * 2 - 0.86, 0, 1) * 1.1
-    rgb = base * (1 + v[..., None] * np.array([1.05, 1.1, 0.8], np.float32))
-    t = Tile()
-    t.rgb = rgb.astype(np.float32)
-    t.h = (0.35 + edge * 0.4).astype(np.float32)
-    for _ in range(900):
-        x, y = rng.uniform(0, S, 2)
-        c = t.rgb[int(y), int(x)] * (1 + rng.normal(0, 0.018))
-        t.poly(blob(x, y, rng.uniform(4, 12), rng.uniform(10, 34), rng.normal(0, 0.2), 0.1), c)
-    wear = noise(S, 32, 4, 26)
-    for x in (S * 0.5,):
-        for k in range(2):
-            y = S * (0.16 + k * 0.5)
-            m = Tile(0, 0)
-            m.h[:] = 0
-            m.poly(blob(x, y, 15, 105, 0, 0.03, 40, 6), tone(0), 1)
-            mask = (m.h > 0.5) & (wear > 0.3)
-            t.rgb[mask] = t.rgb[mask] * 0.22 + np.array([255, 246, 226], np.float32) * 0.78
-    pad = np.pad(t.h, 16, mode="wrap")
-    h = cv2.GaussianBlur(pad, (0, 0), 1.5)[16:-16, 16:-16]
-    return np.clip(t.rgb, 0, 255), h
+    """Asphalt for the whole width of the road: worn lines, darker wheel tracks, patches and cracks."""
+    u, v = XX / S, YY / S
+    broad, fine = noise(4, 6, 21), noise(32, 5, 22)
+    value = 1 + broad * 0.13 + fine * 0.07
+    for x in (0.3, 0.42, 0.58, 0.7):
+        value -= np.exp(-(((u - x + noise(4, 2, 23) * 0.006) / 0.032) ** 2)) * 0.13 * (0.75 + 0.4 * noise(8, 4, 24))
+    # Dust gathers at the edges.
+    dust = np.clip((np.abs(u - 0.5) * 2 - 0.86) / 0.14, 0, 1) * (0.6 + 0.6 * unit(noise(16, 5, 25)))
+    rgb = np.array([112, 114, 120], np.float32) * value[..., None]
+    rgb = rgb * (1 - dust[..., None] * 0.55) + np.array([150, 136, 112], np.float32) * dust[..., None] * 0.55
+    height = 0.55 + fine * 0.05
+    # Cracks follow the borders between big uneven cells, but only in places.
+    d1, d2, _ = cells(rng.uniform(0, S, (34, 2)))
+    crack = np.exp(-(((d2 - d1) + noise(32, 4, 26) * 26) / 2.2) ** 2) * np.clip(noise(4, 3, 27) * 3 - 0.5, 0, 1)
+    rgb *= 1 - crack[..., None] * 0.3
+    height -= crack * 0.2
+    # Painted lines, worn away where the wheels run.
+    wear = unit(noise(64, 4, 28)) * 0.7 + unit(noise(8, 4, 29)) * 0.3
+    def line(d, half, strong):
+        nonlocal rgb, height
+        on = np.clip((half - d) / 0.0016 + 0.5, 0, 1) * np.clip((wear - strong) / 0.1, 0, 1) * 0.92
+        rgb = rgb * (1 - on[..., None]) + np.array([232, 231, 224], np.float32) * (0.94 + 0.1 * fine[..., None]) * on[..., None]
+        height += on * 0.03
+    for x in (0.04, 0.96):
+        line(np.abs(u - x), 0.0065, 0.3)
+    dash = np.maximum(np.abs(u - 0.5) - 0.0065, np.abs((v * 2) % 1 - 0.5) / 2 * 1.0 - 0.09)
+    line(dash, 0.0, 0.33)
+    return np.clip(rgb, 0, 255), np.clip(height, 0, 1)
 
 
 def kerb():
-    """Rounded painted stones, coral then cream."""
-    t = Tile(-0.5, 0.0)
-    t.rgb[:] = (120, 92, 140)
-    cols = [np.array([255, 107, 107], np.float32), np.array([255, 243, 220], np.float32)]
-    for j in range(4):
-        c = cols[(j // 2) % 2]
-        y = (j + 0.5) * S / 4
-        t.poly(blob(S / 2, y + 10, S * 0.485, S * 0.122, 0, 0.0, 40, 7), c * (0.68, 0.62, 0.72), 0.4)
-        t.poly(blob(S / 2, y - 4, S * 0.48, S * 0.108, 0, 0.0, 40, 7), c * rng.uniform(0.95, 1.0), 0.85)
-        t.poly(blob(S / 2, y - S * 0.075, S * 0.44, S * 0.014, 0, 0.0, 30, 4), np.minimum(255, c * 1.12 + 12), 0.95)
-        for _ in range(46):
-            t.stroke(rng.uniform(S * 0.06, S * 0.8), y + rng.uniform(-0.08, 0.08) * S, rng.normal(0, 0.1), rng.uniform(60, 190), rng.uniform(5, 13), 0, c * rng.uniform(0.88, 1.03))
-    return np.clip(cv2.resize(t.rgb, (N // 2, N // 2), interpolation=cv2.INTER_AREA), 0, 255)
+    """Painted concrete blocks, red then white, with chipped edges and tyre marks."""
+    rgb, height = np.zeros((S, S, 3), np.float32), np.zeros((S, S), np.float32)
+    block = np.floor(YY / S * 4).astype(int)
+    along = YY / S * 4 % 1
+    gap = np.clip((np.minimum(along, 1 - along) - 0.006 + noise(32, 4, 31) * 0.004) / 0.012, 0, 1)
+    red, white, bare = (np.array(c, np.float32) for c in ([196, 40, 36], [226, 224, 216], [140, 136, 128]))
+    rgb[:] = np.where(((block // 2) % 2 == 0)[..., None], red, white)
+    chip = np.clip((unit(noise(32, 6, 32)) - 0.77 + (1 - gap) * 0.3) / 0.05, 0, 1)
+    rgb = rgb * (1 - chip[..., None]) + bare * chip[..., None]
+    marks = np.clip(noise(8, 2, 33) * 1.2, 0, 1) * np.clip(noise(4, 5, 34) + 0.3, 0, 1)
+    rgb *= (1 + noise(16, 6, 35) * 0.1 - marks * 0.35)[..., None] * (0.35 + 0.65 * gap[..., None])
+    return cv2.resize(np.clip(rgb, 0, 255), (N, N), interpolation=cv2.INTER_AREA)
+
+# ---- Photographed surfaces, all CC0 from polyhaven.com ----
+
+# The picture, how strong its light and dark is, how much of its own colour stays, and how much of the broad patches stay.
+SCANS = dict(
+    grass=("leafy_grass", 1.0, 0.25, 0.3), leaf=("forest_leaves_03", 0.7, 0.4, 0.3), bark=("bark_brown_02", 0.9, 0.35, 0.4),
+    shingle=("grey_roof_tiles_02", 1.0, 0.5, 0.7), brick=("brick_wall_10", 0.8, 0.5, 0.7), rock=("rock_face_03", 1.1, 0.6, 0.8),
+    plank=("wood_planks", 1.1, 0.7, 0.8), asphalt=("asphalt_04", 1.3, 0.3, 0.5), sand=("sand_01", 0.9, 0.5, 0.5), dirt=("brown_mud_dry", 0.9, 0.5, 0.5),
+)
+
+
+def photo(name, part):
+    """One picture from Poly Haven, kept in the temporary folder for next time."""
+    path = os.path.join(tempfile.gettempdir(), "ph", f"{name}_{ {'Diffuse': 'diff', 'Displacement': 'disp'}[part]}.jpg")
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        get = lambda url: urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "texture-tool/1.0"}), timeout=60).read()
+        url = json.loads(get("https://api.polyhaven.com/files/" + name))[part]["1k"]["jpg"]["url"]
+        with open(path, "wb") as f:
+            f.write(get(url))
+    return cv2.resize(cv2.imread(path, cv2.IMREAD_COLOR if part == "Diffuse" else cv2.IMREAD_GRAYSCALE), (S, S), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+
+
+def scan(kind):
+    name, force, own, broad = SCANS[kind]
+    rgb = photo(name, "Diffuse")[..., ::-1] ** 2.2
+    grey = rgb.mean(-1, keepdims=True)
+    # Its own colour against the average one, softened: the colour comes from whatever wears the surface.
+    tint = (rgb / (grey + 1e-3)) / (rgb.mean((0, 1)) / grey.mean())
+    value = grey[..., 0] / (grey.mean() + 1e-6)
+    patches = blur(value, 90)
+    value = np.clip((value / patches) ** force * patches ** broad, 0.06, 3.2) ** (1 / 2.2)
+    h = photo(name, "Displacement")
+    h = h - blur(h, 90) * 0.6
+    low, high = np.percentile(h, [1, 99])
+    return finish(value, (h - low) / (high - low), np.clip(tint, 0.4, 2.2) ** (own / 2.2))
+
+
+TILES = ["paint", "grass", "leaf", "bark", "fur", "knit", "shingle", "brick", "cap", "rock", "plank", "asphalt", "sand", "rubber", "dirt"]
 
 
 def main():
-    os.makedirs(OUT, exist_ok=True)
-    layers = [paint, grass, leaves, bark, fur, knit, feathers, bricks, cap, rock, planks, asphalt, sand, rubber]
-    tiles = [f() for f in layers]
-    save = lambda name, img, q: cv2.imwrite(os.path.join(OUT, name), img, [cv2.IMWRITE_WEBP_QUALITY, q])
-    bgr = lambda a: a[..., ::-1].astype(np.uint8)
-    save("paint.webp", bgr(np.concatenate([c for c, _ in tiles])), 82)
-    save("bumps.webp", (np.concatenate([h for _, h in tiles]) * 255).astype(np.uint8), 70)
+    save = lambda name, img, q: cv2.imwrite(os.path.join(OUT, name), np.asarray(img)[..., ::-1].clip(0, 255).astype(np.uint8) if img.ndim == 3 and img.shape[2] == 3 else img.clip(0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, q])
+    tiles = [SYNTHETIC[n]() if n in SYNTHETIC else scan(n) for n in TILES]
+    save("surfaces.webp", np.concatenate([c for c, _ in tiles]), 86)
+    save("heights.webp", np.concatenate([h for _, h in tiles]) * 255, 88)
+    cards = [f() for f in CARDS]
+    save("leaves.webp", np.concatenate([c for c, _ in cards]), 86)
+    save("leaf-edges.webp", np.concatenate([a for _, a in cards]) * 255, 86)
     c, h = road()
-    save("road.webp", bgr(c), 84)
-    save("road-bumps.webp", (cv2.resize(h, (N, N), interpolation=cv2.INTER_AREA) * 255).astype(np.uint8), 70)
-    save("kerb.webp", bgr(kerb()), 86)
+    save("road.webp", c, 86)
+    save("road-heights.webp", h * 255, 80)
+    save("kerb.webp", kerb(), 88)
     print({f: os.path.getsize(os.path.join(OUT, f)) // 1024 for f in sorted(os.listdir(OUT))}, "kB")
 
 

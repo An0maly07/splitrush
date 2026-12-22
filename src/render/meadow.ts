@@ -3,7 +3,7 @@ import { VERGE } from '../sim/land';
 import { Rng, mod } from '../sim/math';
 import type { Track } from '../sim/track';
 import { flower, mushroom, tuft } from './props';
-import { C, wobbly } from './toon';
+import { wobbly } from './surfaces';
 
 /** One kind of small plant: a fixed number of copies that keep themselves around the camera. */
 class Patch {
@@ -57,9 +57,9 @@ export class Meadow {
   constructor(track: Track, group: THREE.Group) {
     const rng = new Rng(77);
     this.patches = [
-      new Patch(track, group, tuft(), 0.12, 0, 2600, 130, [0.8, 1.7], -1.1, rng),
-      ...[C.coral, C.cream, C.lilac].map((c) => new Patch(track, group, flower(c), 0.05, 0.1, 170, 120, [1, 1.8], 0.1, rng)),
-      ...([[C.coral, C.cream], [C.lilac, C.cream]] as const).map(([a, b]) => new Patch(track, group, mushroom(a, b), 0.01, 0.22, 36, 190, [0.5, 1.4], 0.3, rng)),
+      new Patch(track, group, tuft(), 0.1, 0, 5200, 110, [0.7, 1.5], -1.3, rng),
+      ...['#D8403A', '#F6F2E8', '#8F6FC4'].map((c) => new Patch(track, group, flower(c), 0.05, 0.1, 170, 120, [1, 1.8], 0.1, rng)),
+      ...([['#D3352B', '#FBF3E3'], ['#8E6BB8', '#F5EAF8']] as const).map(([a, b]) => new Patch(track, group, mushroom(a, b), 0.01, 0.22, 36, 190, [0.5, 1.4], 0.3, rng)),
     ];
   }
 

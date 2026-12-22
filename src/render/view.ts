@@ -7,7 +7,8 @@ import type { Race } from '../sim/race';
 import type { Track } from '../sim/track';
 import { Particles } from './particles';
 import { buildRacer, type RacerModel, type RacerStyle } from './racers';
-import { C, HAZE, Sculpt, canvasTexture, toon, uniforms } from './toon';
+import { SUN_WAY } from './sky';
+import { C, HAZE, SHELLS, Sculpt, canvasTexture, solid, varnished, uniforms } from './surfaces';
 import { buildWorld, type World } from './world';
 
 const SPARK = [C.cream, C.teal, C.tangerine, C.lilac];
@@ -19,6 +20,7 @@ interface Seat {
   m: RacerModel;
   shadow: THREE.Mesh;
   bubble: THREE.Mesh;
+  casts: boolean;
   squash: number;
   squashV: number;
   roll: number;
@@ -55,7 +57,7 @@ function buildBalloon(color: string) {
   s.use('paint').lathe(C.lemon, [[0.02, 0], [0.3, 0], [0.18, 0.3], [0.02, 0.32]], { p: [0, 4.2, 0] }, 12);
   for (const [x, z] of [[0.7, 0.9], [-0.7, 0.9], [0.7, -0.9], [-0.7, -0.9]]) s.tube(C.ink, [[x, 1, z], [x * 0.35, 2.8, z * 0.35], [0, 4.25, 0]], 0.035, 8, 5);
   const g = new THREE.Group();
-  const m = new THREE.Mesh(s.build(), toon());
+  const m = new THREE.Mesh(s.build(), solid());
   m.castShadow = true;
   g.add(m);
   g.visible = false;
@@ -70,8 +72,9 @@ export class View {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(68, 1, 0.6, 5600);
   private readonly world: World;
-  private readonly sun = new THREE.DirectionalLight('#FFF1D0', 2.25);
+  private readonly sun = new THREE.DirectionalLight('#FFF0D8', 3.6);
   private seats: Seat[] = [];
+  private readonly models = new Map<string, RacerModel>();
   private readonly fx = new Particles();
   private readonly boxes: THREE.InstancedMesh;
   private readonly jellies: THREE.InstancedMesh;
@@ -98,7 +101,6 @@ export class View {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.fog = new THREE.Fog(HAZE.colour, HAZE.near, HAZE.far);
-    this.scene.add(new THREE.HemisphereLight('#E4F4FF', '#C3E7A6', 1.75));
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
@@ -111,22 +113,35 @@ export class View {
     this.scene.add(this.sun, this.sun.target);
     this.world = buildWorld(track);
     this.sky = this.world.group.getObjectByName('sky')!;
+    // Everything mirrors the sky and is lit by it.
+    const dome = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(this.renderer);
+    dome.add(this.sky.clone());
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.scene.environment = pmrem.fromScene(dome, 0, 1, 5000).texture;
+    this.scene.environmentIntensity = 0.9;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1;
     this.scene.add(this.world.group, this.fx.points);
 
     const q = canvasTexture(256, 256, (c) => {
-      c.fillStyle = C.lemon; c.fillRect(0, 0, 256, 256);
-      c.strokeStyle = C.lemonDark; c.lineWidth = 18; c.strokeRect(9, 9, 238, 238);
-      c.fillStyle = C.ink; c.font = '210px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      const g = c.createLinearGradient(0, 0, 256, 256);
+      ['#1E8FD6', '#6B4FD0', '#D0409A', '#F08A2C'].forEach((k, i) => g.addColorStop(i / 3, k));
+      c.fillStyle = g; c.fillRect(0, 0, 256, 256);
+      c.strokeStyle = '#C9CDD4'; c.lineWidth = 20; c.strokeRect(10, 10, 236, 236);
+      c.strokeStyle = '#5A5E68'; c.lineWidth = 3; c.strokeRect(21, 21, 214, 214);
+      c.fillStyle = '#4A4E58';
+      for (const x of [11, 245]) for (const y of [11, 245]) { c.beginPath(); c.arc(x, y, 4.5, 0, 7); c.fill(); }
+      c.fillStyle = '#FFFFFF'; c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 12; c.shadowOffsetY = 4; c.font = '210px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('?', 128, 140);
     });
-    this.boxes = new THREE.InstancedMesh(new RoundedBoxGeometry(2, 2, 2, 3, 0.32), toon({ map: q, emissive: C.lemon, emissiveIntensity: 0.18 }), 96);
-    const goo = new Sculpt().ball('#F49AC1', 1.5, [0, 0.1, 0], [1, 0.42, 1], 20).ball('#FBC3DA', 0.5, [0.4, 0.55, 0.3], [1, 0.4, 1], 10).ball('#F49AC1', 0.6, [-0.7, 0.3, -0.5], [1, 0.8, 1], 10)
+    this.boxes = new THREE.InstancedMesh(new RoundedBoxGeometry(2, 2, 2, 4, 0.22), varnished({ map: q, vertexColors: false, emissive: '#FFFFFF', emissiveMap: q, emissiveIntensity: 0.4 }), 96);
+    const goo = new Sculpt().use('glass').ball('#F49AC1', 1.5, [0, 0.1, 0], [1, 0.42, 1], 20).ball('#FBC3DA', 0.5, [0.4, 0.55, 0.3], [1, 0.4, 1], 10).ball('#F49AC1', 0.6, [-0.7, 0.3, -0.5], [1, 0.8, 1], 10)
       .ring(C.coral, 1.65, 0.24, [0, 0.12, 0], [Math.PI / 2, 0, 0], 1, 26).build();
-    this.jellies = new THREE.InstancedMesh(goo, toon(), 24);
+    this.jellies = new THREE.InstancedMesh(goo, solid(), 24);
     for (const [i, c] of [C.teal, C.cream, C.teal, C.cream, C.coral].entries()) {
       const r = 0.45 + i * 0.36;
-      const g = new Sculpt().ring(c, r, 0.2 + i * 0.03, [0.12 * (i % 2 ? 1 : -1), 0.3 + i * 0.72, 0], [Math.PI / 2 + 0.12, 0, 0], 1, 18).build();
-      this.swirls.push(new THREE.InstancedMesh(g, toon(), 8));
+      const g = new Sculpt().use('metal').ring(c, r, 0.2 + i * 0.03, [0.12 * (i % 2 ? 1 : -1), 0.3 + i * 0.72, 0], [Math.PI / 2 + 0.12, 0, 0], 1, 18).build();
+      this.swirls.push(new THREE.InstancedMesh(g, solid(), 8));
     }
     for (const m of [this.boxes, this.jellies, ...this.swirls]) {
       m.frustumCulled = false;
@@ -163,14 +178,25 @@ export class View {
     this.fx.material.uniforms.uScale.value = h * this.renderer.getPixelRatio() * 0.75;
   }
 
+  /** Models take a while to make, so each is made once and kept. */
+  private model(style: RacerStyle) {
+    let m = this.models.get(style.id);
+    if (!m) this.models.set(style.id, m = buildRacer(style));
+    return m;
+  }
+
+  /** Makes one more model for later, if any is missing. */
+  prepare(styles: RacerStyle[]) {
+    const next = styles.find((s) => !this.models.has(s.id));
+    if (next) this.model(next);
+    return !!next;
+  }
+
   setRacers(styles: RacerStyle[]) {
-    for (const s of this.seats) {
-      this.scene.remove(s.m.root, s.shadow, s.bubble, s.balloon);
-      s.m.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-    }
+    for (const s of this.seats) this.scene.remove(s.m.root, s.shadow, s.bubble, s.balloon);
     this.seats = styles.map((style) => {
-      const m = buildRacer(style);
-      const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.35, 24), new THREE.MeshBasicMaterial({ color: C.ink, transparent: true, opacity: 0.28, depthWrite: false }));
+      const m = this.model(style);
+      const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.35, 24), new THREE.MeshBasicMaterial({ color: '#0B0D14', transparent: true, opacity: 0.3, depthWrite: false }));
       shadow.rotation.order = 'YXZ';
       const bubble = new THREE.Mesh(
         new THREE.SphereGeometry(2.05, 24, 16),
@@ -183,7 +209,7 @@ export class View {
       bubble.visible = false;
       const balloon = buildBalloon(style.accent);
       this.scene.add(m.root, shadow, bubble, balloon);
-      return { style, m, shadow, bubble, squash: 0, squashV: 0, roll: 0, hop: 0, hatT: 0, throwT: 0, cheer: 0, yaw: 0, bank: 0, heave: 0, heaveV: 0, droop: 0, droopV: 0, long: 0, longV: 0, balloon, balloonT: 0, camber: 0 };
+      return { style, m, shadow, bubble, casts: false, squash: 0, squashV: 0, roll: 0, hop: 0, hatT: 0, throwT: 0, cheer: 0, yaw: 0, bank: 0, heave: 0, heaveV: 0, droop: 0, droopV: 0, long: 0, longV: 0, balloon, balloonT: 0, camber: 0 };
     });
     this.fx.clear();
     this.camReady = false;
@@ -288,7 +314,7 @@ export class View {
     // Snap the light to whole texels, so shadow edges don't crawl.
     const snap = 96 / 2048 * 8;
     this.sun.target.position.set(Math.round(root.x / snap) * snap, root.y, Math.round(root.z / snap) * snap);
-    this.sun.position.copy(this.sun.target.position).add(new THREE.Vector3(48, 78, -34));
+    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_WAY, 100);
     this.world.update(this.time, dt, this.camera.position, this.quality === 'high' ? 1 : 0.6);
     this.fx.update(dt);
     this.sky.position.copy(this.camera.position);
@@ -424,10 +450,11 @@ export class View {
     s.bubble.visible = k.shield > 0 && (k.shield > 1.5 || Math.sin(this.time * 22) > 0);
     s.bubble.position.set(x, y + 1.15, z);
 
-    // Skip ink lines on far karts, and karts that would fill the lens.
+    // Fur gets thinner further away. Skip karts that would fill the lens.
     const lens = this.camera.position.distanceTo(root.position);
-    const inked = lens < (this.quality === 'high' ? 60 : 22);
-    for (const o of s.m.outlines) o.visible = inked;
+    const coats = this.quality === 'low' ? 1 : lens < 13 ? SHELLS : lens < 26 ? Math.ceil(SHELLS * 0.5) : lens < 60 ? 3 : 1;
+    for (const f of s.m.furs) f.count = coats;
+    if (s.casts !== lens < 32) { s.casts = lens < 32; root.traverse((o) => { o.castShadow = s.casts; }); }
     root.visible = lens > 2.6 && !this.blocks(root.position, lens);
 
     this.trails(k, x, y, z, heading - k.slide, dt);

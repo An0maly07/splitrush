@@ -5,7 +5,7 @@ import './ui/style.css';
 import { Sound } from './audio/sound';
 import { RACERS, type RacerStyle } from './render/racers';
 import { View, type Shot } from './render/view';
-import { loadPaint } from './render/toon';
+import { loadSurfaces } from './render/surfaces';
 import { minimapPath } from './render/world';
 import { ITEMS, ITEM_IDS } from './sim/items';
 import { POWERS, TUNE, type GameEvent, type Input, type Power } from './sim/kart';
@@ -80,6 +80,10 @@ class Game {
     this.screen = s;
     document.body.dataset.screen = s;
     this.controls.active = s === 'race';
+  }
+
+  prepare() {
+    return this.view.prepare(RACERS);
   }
 
   private setRace(bots: number, roam = false) {
@@ -490,9 +494,12 @@ async function boot() {
   // Let the loading screen paint before the heavy work.
   await new Promise((r) => setTimeout(r, 40));
   try {
-    await loadPaint(8);
+    await loadSurfaces(8);
     const game = new Game();
     if (import.meta.env.DEV) Object.assign(window, { rushGame: game });
+    // Make the other racers while the menu is up, so that a race starts at once.
+    const more = () => { if (game.prepare()) setTimeout(more, 180); };
+    setTimeout(more, 600);
   } catch (err) {
     console.error(err);
     $('loading').lastElementChild!.textContent = 'This browser could not start 3D graphics. Try updating it, or turn on hardware acceleration.';
