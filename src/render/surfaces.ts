@@ -305,7 +305,8 @@ export function furry(length: number) {
       skin = wrapped(kind, vAt, vUpward);
       rough = ROUGH[kind]; metal = 0.0;
       // Only the tips catch the light. It is dark down between the strands.
-      diffuseColor.rgb *= skin.tint * mix(0.55, 1.25, sqrt(vShell));
+      float patchy = texture2D(uNoise, vAt.xy * 0.21 + vAt.z * 0.13).r;
+      diffuseColor.rgb *= skin.tint * mix(0.55, 1.25, sqrt(vShell)) * mix(0.72, 1.24, smoothstep(0.3, 0.7, patchy)) * mix(0.86, 1.1, smoothstep(-0.6, 0.9, vUpward.y));
       diffuseColor.a = vShell < 0.01 ? 1.0 : step(vShell, skin.high * 1.05);
       skin.rough = 0.0; skin.shade = mix(0.6, 1.0, vShell); skin.slope = vec3(0.0);
       through = 0.0;`,
@@ -340,8 +341,8 @@ export function landMaterial() {
       Skin turf = laid(${k('grass')}, vAt.xz, 1.0);
       Skin far = laid(${k('grass')}, vAt.zx + 7.3, 0.23);
       turf.tint *= mix(vec3(1.0), far.tint, 0.6);
-      vec3 grassy = mix(${col('#5E8F2E')}, ${col('#8BB243')}, smoothstep(0.3, 0.7, wide.x * 0.6 + near.x * 0.4));
-      grassy = mix(grassy, ${col('#A9A94F')}, smoothstep(0.58, 0.78, wide.z * 0.6 + near.y * 0.4) * 0.55);
+      vec3 grassy = mix(${col('#527A30')}, ${col('#7F9E45')}, smoothstep(0.3, 0.7, wide.x * 0.6 + near.x * 0.4));
+      grassy = mix(grassy, ${col('#A3A058')}, smoothstep(0.58, 0.78, wide.z * 0.6 + near.y * 0.4) * 0.55);
       vec3 ground = grassy * turf.tint;
       rough = ROUGH[${k('grass')}];
       skin = turf;
@@ -524,18 +525,22 @@ export class Sculpt {
    * A flat picture of leaves, facing any way, with its normals bent to face away from a middle point so that a whole
    * crown of them is lit like one soft shape. `grow` is up on the picture.
    */
-  leaves(card: Card, color: string, p: V3, grow: THREE.Vector3, side: THREE.Vector3, w: number, h: number, middle: V3, root = 0.5) {
+  leaves(card: Card, color: string, p: V3, grow: THREE.Vector3, side: THREE.Vector3, w: number, h: number, middle: V3, root = 0.5, sag = 0) {
     const c = new THREE.Color(color), base = this.pos.length / 3, at = new THREE.Vector3(...p), m = new THREE.Vector3(...middle), q = new THREE.Vector3();
-    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    // A branch that sags is bent in the middle, lifts again at the tip, and is dark near the trunk.
+    const rows = sag ? [0, 0.45, 1] : [0, 1];
+    for (const v of rows) for (const u of [0, 1]) {
       q.copy(at).addScaledVector(side, (u - 0.5) * w).addScaledVector(grow, (v - root) * h);
+      if (sag) q.y -= (v === 0.45 ? 1 : v ? 0.35 : 0) * sag + Math.abs(u - 0.5) * sag * v;
       this.pos.push(q.x, q.y, q.z);
       q.sub(m).normalize();
       this.nor.push(q.x, q.y, q.z);
-      this.col.push(c.r, c.g, c.b);
+      const light = sag ? 0.42 + v * 0.75 : 1;
+      this.col.push(c.r * light, c.g * light, c.b * light);
       this.lay.push(layerOf('card'));
       this.car.push(CARDS[card] * 2 + 0.004 + u * 0.992, 1 - v);
     }
-    this.idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    for (let i = 0; i < rows.length - 1; i++) { const n = base + i * 2; this.idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2); }
     return this;
   }
 

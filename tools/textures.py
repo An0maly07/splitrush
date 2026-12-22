@@ -197,31 +197,40 @@ def spray():
 
 
 def bough():
-    """A drooping branch of needles, with its root at the bottom."""
+    """A spruce branch with its root at the bottom: uneven twigs with twigs of their own, dark inside and pale at the tips."""
     c = Card(42)
-    twigs = [([[S / 2, S * 0.99], [S / 2 + 6, S * 0.5], [S / 2, S * 0.05]], 13)]
-    for i in range(15):
-        y = S * (0.91 - i * 0.057)
-        reach = S * 0.47 * (1 - (i / 15.5) ** 1.5) + 20
+    twigs = [(np.array([[S / 2, S * 0.99], [S / 2 + 8, S * 0.5], [S / 2 - 4, S * 0.07]]), 12, 1.0)]
+    for i in range(11):
         for side in (-1, 1):
-            r = reach * c.r.uniform(0.86, 1)
-            twigs.append(([[S / 2, y], [S / 2 + side * r * 0.5, y - r * 0.34], [S / 2 + side * r, y - r * 0.42]], 7))
+            y = S * (0.88 - i * 0.071) + c.r.normal(0, S * 0.012)
+            r = (S * 0.43 * (1 - (i / 11.5) ** 1.35) + 26) * c.r.uniform(0.66, 1.06)
+            rise = c.r.uniform(0.5, 0.8)
+            p = np.array([[S / 2, y], [S / 2 + side * r * 0.5, y - r * rise * 0.42], [S / 2 + side * r, y - r * rise]])
+            twigs.append((p, 6, 0.9))
+            # Smaller twigs along it, on both sides.
+            for t in (0.4, 0.62, 0.82)[: 1 + int(r > S * 0.15) + int(r > S * 0.28)]:
+                q = (1 - t) ** 2 * p[0] + 2 * t * (1 - t) * p[1] + t * t * p[2]
+                way = np.arctan2(p[2][1] - p[0][1], p[2][0] - p[0][0]) + c.r.choice([-1, 1]) * c.r.uniform(0.5, 0.8)
+                l = r * (1 - t * 0.6) * 0.42
+                e = q + np.array([np.cos(way), np.sin(way)]) * l
+                twigs.append((np.array([q, (q + e) / 2, e]), 4, 0.75))
     for layer in range(3):
-        for pts, width in twigs:
-            p0, p1, p2 = map(np.array, pts)
+        for pts, width, thick in twigs:
+            p0, p1, p2 = pts
             L = np.linalg.norm(p2 - p0)
-            for _ in range(int(L * 0.42)):
+            for _ in range(int(L * 0.4)):
                 t = c.r.uniform(0.02, 1)
                 q = (1 - t) ** 2 * p0 + 2 * t * (1 - t) * p1 + t * t * p2
                 d = 2 * (1 - t) * (p1 - p0) + 2 * t * (p2 - p1)
-                a = np.arctan2(d[1], d[0]) + c.r.choice([-1, 1]) * c.r.uniform(0.35, 1.0)
-                l = c.r.uniform(26, 50) * (1 - 0.3 * t)
+                a = np.arctan2(d[1], d[0]) + c.r.choice([-1, 1]) * c.r.uniform(0.3, 0.95)
+                l = c.r.uniform(18, 34) * thick * (1 - 0.25 * t)
                 e = q + np.array([np.cos(a), np.sin(a)]) * l
-                light = 0.55 + 0.26 * layer + c.r.normal(0, 0.1)
-                m = (q + e) / 2 + c.r.normal(0, 2, 2)
-                c.blade([q, m, e], [2.0, 3.0, 0.5], light, c.r.normal(0.02, 0.04))
+                # How far out on the branch this is, from 0 to 1.
+                out = min(1.0, np.hypot(q[0] - S / 2, (S - q[1]) * 0.55) / (S * 0.5))
+                light = (0.34 + 0.3 * layer) * (0.72 + 0.5 * out) + c.r.normal(0, 0.09)
+                c.blade([q, (q + e) / 2 + c.r.normal(0, 1.5, 2), e], [1.7, 2.4, 0.5], max(0.15, light), c.r.normal(0.02, 0.05))
             if layer == 0:
-                c.stem(pts, width, 0.5)
+                c.stem(pts, width, 0.45)
     return c.done()
 
 
@@ -279,7 +288,7 @@ def road():
         value -= np.exp(-(((u - x + noise(4, 2, 23) * 0.006) / 0.032) ** 2)) * 0.13 * (0.75 + 0.4 * noise(8, 4, 24))
     # Dust gathers at the edges.
     dust = np.clip((np.abs(u - 0.5) * 2 - 0.86) / 0.14, 0, 1) * (0.6 + 0.6 * unit(noise(16, 5, 25)))
-    rgb = np.array([112, 114, 120], np.float32) * value[..., None]
+    rgb = np.array([114, 114, 116], np.float32) * value[..., None]
     rgb = rgb * (1 - dust[..., None] * 0.55) + np.array([150, 136, 112], np.float32) * dust[..., None] * 0.55
     height = 0.55 + fine * 0.05
     # Cracks follow the borders between big uneven cells, but only in places.

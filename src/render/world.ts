@@ -509,8 +509,8 @@ function plants(track: Track, group: THREE.Group) {
   };
   const forest = (kind: SolidKind, near: (n: number) => THREE.BufferGeometry, far: (n: number) => THREE.BufferGeometry, sway: number, bounce: number) =>
     [0, 1, 2].forEach((n) => both(pick(kind, n), near(n), far(n), sway, bounce));
-  forest('spiral', (n) => shape.fir('#5E8A3C', 31 + n), () => shape.farFir('#5E8A3C'), 0.0025, 0.02);
-  forest('teal', (n) => shape.fir('#4F8F86', 41 + n), () => shape.farFir('#4F8F86'), 0.0025, 0.02);
+  forest('spiral', (n) => shape.fir('#668F45', 31 + n), () => shape.farFir('#668F45'), 0.0025, 0.02);
+  forest('teal', (n) => shape.fir('#578A78', 41 + n), () => shape.farFir('#578A78'), 0.0025, 0.02);
   forest('pink', (n) => shape.broadleaf('#F2A9BE', 'blossom', 51 + n), (n) => shape.broadleaf('#F2A9BE', 'blossom', 51 + n, 0), 0.003, 0.02);
   forest('gold', (n) => shape.broadleaf(['#7FA83A', '#8DB03C', '#D9A92C'][n], 'spray', 61 + n), (n) => shape.broadleaf(['#7FA83A', '#8DB03C', '#D9A92C'][n], 'spray', 61 + n, 0), 0.003, 0.02);
   ([['#D3352B', '#FBF3E3'], ['#E0A326', '#FBF3E3'], ['#8E6BB8', '#F5EAF8']] as const).forEach(([a, b], i) => both(pick('cap', i), shape.mushroom(a, b), shape.mushroom(a, b, 0), 0.0005, 0.02));

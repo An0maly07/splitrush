@@ -59,15 +59,15 @@ export function fir(colour: string, seed: number) {
   trunk(s, '#7A5A42', [[0, -0.3, 0], [sway, H * 0.5, 0], [0, H, 0]], 0.2, 0.03, 9, 8);
   const rings = 13;
   for (let i = 0; i < rings; i++) {
-    const t = i / (rings - 1), y = 0.95 + t * (H - 1.15), reach = 2.05 * (1 - t) ** 0.85 + 0.28, n = Math.round(8 - t * 3);
+    const t = i / (rings - 1), y = 0.95 + t * (H - 1.15), reach = 2.05 * (1 - t) ** 0.85 + 0.28, n = Math.round(9 - t * 3);
     for (let k = 0; k < n; k++) {
       const a = ((k + from(-0.25, 0.25)) / n) * Math.PI * 2 + i * 1.7, droop = 0.42 - t * 0.75 + from(-0.12, 0.12), out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
       const grow = out.clone().multiplyScalar(Math.cos(droop)).addScaledVector(UP, -Math.sin(droop)), side = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
       side.applyAxisAngle(grow, from(-0.3, 0.3));
       const L = reach * from(0.88, 1.1);
-      s.leaves('bough', tone(colour, (0.62 + 0.42 * t) * from(0.88, 1.12), from(-0.05, 0.08)), [0, y, 0], grow, side, L * 0.95, L, [0, y - 1.3 - reach * 0.4, 0], 0.02);
+      s.leaves('bough', tone(colour, (0.62 + 0.42 * t) * from(0.88, 1.12), from(-0.05, 0.08)), [0, y, 0], grow, side, L * 0.92, L, [0, y - 1.3 - reach * 0.4, 0], 0.02, L * 0.13);
       // A second, steeper one fills the gaps seen from the side.
-      if (k % 2 === 0) s.leaves('bough', tone(colour, (0.5 + 0.4 * t) * from(0.85, 1.05)), [0, y + 0.12, 0], grow.clone().addScaledVector(UP, 0.35).normalize(), side.clone().applyAxisAngle(grow, 1.2), L * 0.7, L * 0.85, [0, y - 1.3 - reach * 0.4, 0], 0.02);
+      if (k % 3) s.leaves('bough', tone(colour, (0.5 + 0.4 * t) * from(0.85, 1.05)), [0, y + 0.12, 0], grow.clone().addScaledVector(UP, 0.35).normalize(), side.clone().applyAxisAngle(grow, 1.2), L * 0.75, L * 0.85, [0, y - 1.3 - reach * 0.4, 0], 0.02, L * 0.1);
     }
   }
   s.leaves('bough', tone(colour, 1.1), [0, H - 0.75, 0], UP.clone(), new THREE.Vector3(1, 0, 0), 0.6, 1.1, [0, H - 2, 0], 0.02);
@@ -230,7 +230,7 @@ export function tuft() {
   const s = new Sculpt(), { from } = dice(12);
   for (let i = 0; i < 4; i++) {
     const a = i * 0.785 + from(-0.2, 0.2);
-    s.leaves('blades', tone('#6B9434', from(0.85, 1.1)), [from(-0.25, 0.25), 0.26, from(-0.25, 0.25)], new THREE.Vector3(from(-0.15, 0.15), 1, from(-0.15, 0.15)), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 1.15, from(0.5, 0.65), [0, -4, 0]);
+    s.leaves('blades', tone('#5F8A33', from(0.8, 1.05)), [from(-0.25, 0.25), 0.26, from(-0.25, 0.25)], new THREE.Vector3(from(-0.15, 0.15), 1, from(-0.15, 0.15)), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 1.15, from(0.5, 0.65), [0, -4, 0]);
   }
   return s.build();
 }
@@ -353,6 +353,6 @@ export function farTower(wall: string, timber: string, roof: string) {
 /** A fir so far away that its shape is all you see: tall pictures of branches, crossing each other. */
 export function farFir(colour: string) {
   const s = new Sculpt();
-  for (let i = 0; i < 3; i++) s.leaves('bough', tone(colour, 0.72), [0, 0.3, 0], UP.clone(), new THREE.Vector3(Math.cos(i * 1.047), 0, Math.sin(i * 1.047)), 4.0, 6.9, [0, 1.5, 0], 0.02);
+  for (let i = 0; i < 3; i++) s.leaves('bough', tone(colour, 0.85), [0, 0.3, 0], UP.clone(), new THREE.Vector3(Math.cos(i * 1.047), 0, Math.sin(i * 1.047)), 4.0, 6.9, [0, 1.5, 0], 0.02);
   return s.build();
 }
