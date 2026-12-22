@@ -9,8 +9,8 @@ Shader "Split Rush/Water"
         float _Flow;
     CBUFFER_END
 
-    struct Attributes { float4 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; };
-    struct Varyings { float4 position : SV_POSITION; float3 q : TEXCOORD0; float3 world : TEXCOORD1; float3 normal : TEXCOORD2; };
+    struct Attributes { float4 position : POSITION; float2 uv : TEXCOORD0; };
+    struct Varyings { float4 position : SV_POSITION; float3 q : TEXCOORD0; float3 world : TEXCOORD1; };
 
     Varyings Vert(Attributes v)
     {
@@ -18,7 +18,6 @@ Shader "Split Rush/Water"
         o.world = TransformObjectToWorld(v.position.xyz);
         o.position = TransformWorldToHClip(o.world);
         o.q = float3(v.uv, o.position.w);
-        o.normal = TransformObjectToWorldNormal(v.normal);
         return o;
     }
     ENDHLSL
@@ -64,8 +63,8 @@ Shader "Split Rush/Water"
             {
                 float2 q = i.q.xy;
                 // Only flat water mirrors the sky. Waterfalls stay foamy.
-                float flat = smoothstep(0.6, 0.9, abs(normalize(i.normal).y));
-                float a = Cell(q * lerp(1.0, 3.6, flat) + float2(0.0, -_RushTime * _Flow)), b = Cell(q * 0.31 + float2(3.0, -_RushTime * _Flow * 0.5));
+                float flat = smoothstep(0.6, 0.9, abs(normalize(cross(ddx(i.world), ddy(i.world))).y));
+                float a = Cell(q * lerp(1.0, 2.8, flat) + float2(0.0, -_RushTime * _Flow)), b = Cell(q * 0.31 + float2(3.0, -_RushTime * _Flow * 0.5));
                 half3 colour = lerp(half3(0.03, 0.36, 0.56), half3(0.12, 0.66, 0.72), smoothstep(0.2, 0.7, b));
                 float soft = clamp(fwidth(q.x) + fwidth(q.y), 0.02, 1.0);
                 float foam = smoothstep(0.66 + flat * 0.05 - soft * 0.4, 0.68 + flat * 0.07 + soft, a) * lerp(0.8, 0.6, flat) * (1.0 - smoothstep(0.25, 0.9, soft));
