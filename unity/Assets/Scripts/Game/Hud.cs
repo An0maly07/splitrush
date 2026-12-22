@@ -71,12 +71,12 @@ namespace SplitRush
         private void BuildMenu()
         {
             menu = kit.Sheet(transform, "Menu");
-            var logo = kit.Box(menu, "Logo", Kit.TopLeft, 56, -30, 440, 170);
+            var logo = kit.Box(menu, "Logo", Kit.TopLeft, 56, -22, 220, 120);
             logo.localRotation = Quaternion.Euler(0, 0, 4);
-            kit.Label(logo, "Split", Kit.TopLeft, 0, 0, 300, 96, "Split", 100, Tint.Lemon, TextAnchor.MiddleLeft, true, 6);
-            kit.Label(logo, "Rush", Kit.TopLeft, 58, -78, 300, 96, "Rush", 100, Tint.Cream, TextAnchor.MiddleLeft, true, 6);
+            kit.Label(logo, "Split", Kit.TopLeft, 0, 0, 200, 60, "Split", 62, Tint.Lemon, TextAnchor.MiddleLeft, true, 4.5f);
+            kit.Label(logo, "Rush", Kit.TopLeft, 36, -48, 200, 60, "Rush", 62, Tint.Cream, TextAnchor.MiddleLeft, true, 4.5f);
 
-            var p = kit.Panel(menu, "Panel", Kit.TopLeft, 48, -222, 440, 430, Tint.Cream, 30).transform;
+            var p = kit.Panel(menu, "Panel", Kit.TopLeft, 48, -140, 440, 430, Tint.Cream, 30).transform;
             kit.Label(p, "Pick", Kit.TopLeft, 18, -12, 380, 28, "Pick your driver", 22, Tint.Ink, TextAnchor.MiddleLeft, true);
             driverButtons = new Image[faces.Length];
             for (int i = 0; i < faces.Length; i++)
@@ -84,7 +84,7 @@ namespace SplitRush
                 int me = i;
                 driverButtons[i] = kit.Button(p, "Driver", Kit.TopLeft, 16 + i * 101, -46, 95, 96, "", 13, Tint.Cream, () => game.PickDriver(me));
                 kit.Picture(driverButtons[i].transform, "Face", Kit.Top, 0, -4, 62, 62, faces[i]);
-                kit.Label(driverButtons[i].transform, "Name", Kit.Bottom, 0, 4, 90, 20, game.view.racers[i].title, 13, Tint.Ink, TextAnchor.MiddleCenter);
+                kit.Label(driverButtons[i].transform, "Name", Kit.Bottom, 0, 5, 87, 20, game.view.racers[i].title, 12, Tint.Ink, TextAnchor.MiddleCenter);
             }
             motto = kit.Label(p, "Motto", Kit.TopLeft, 18, -148, 400, 24, "", 16, Tint.Ink);
             kit.Label(p, "Speed", Kit.TopLeft, 18, -178, 380, 28, "Bot speed", 22, Tint.Ink, TextAnchor.MiddleLeft, true);
@@ -229,7 +229,7 @@ namespace SplitRush
                     break;
                 case Screens.Paused:
                     string playing = game.sounds.music.Title;
-                    song.text = (playing == "" ? "" : $"Now playing: {playing}\n") + $"Drawing {game.Fps} frames a second";
+                    song.text = (playing == "" ? "" : $"Now playing: {playing}\n") + $"Drawing {game.Fps} frames a second at {ScalableSharpness.Now * 100:0}% sharpness";
                     break;
             }
         }

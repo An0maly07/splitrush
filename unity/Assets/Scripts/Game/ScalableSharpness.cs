@@ -8,6 +8,9 @@ namespace SplitRush
     {
         private const float Least = 0.6f;
 
+        /// <summary>Share of full sharpness in use, from 0 to 1.</summary>
+        public static float Now => UniversalRenderPipeline.asset ? UniversalRenderPipeline.asset.renderScale : 1;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Reset() => Set(1);
 
