@@ -83,7 +83,8 @@ button:focus-visible { outline: 4px solid var(--tangerine); outline-offset: 3px;
 #item.spin #icon { background: var(--cream); }
 #itemName { display: inline-block; margin-top: 10px; font-size: 15px; background: var(--ink); border-radius: 99px; padding: 2px 12px; white-space: nowrap; }
 #itemName:empty { visibility: hidden; }
-#map { position: absolute; right: var(--pad); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: clamp(120px, 17vw, 200px); overflow: visible; }
+#map { position: absolute; right: var(--pad); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: clamp(140px, 19vw, 230px); overflow: visible; }
+#map image { filter: drop-shadow(0 0 1.5px var(--ink)); }
 #map path { fill: none; stroke-linejoin: round; }
 #big { position: absolute; top: 24%; left: 0; right: 0; text-align: center; font-size: clamp(64px, 11vw, 130px); line-height: 0.95; color: var(--lemon); -webkit-text-stroke: 0.11em var(--ink); paint-order: stroke fill; opacity: 0; }
 #big.show { animation: slam 1s forwards; }
@@ -102,6 +103,11 @@ body.touch #fizz svg { width: 28px; }
 kbd { font: 900 0.95em Nunito, sans-serif; background: var(--lemon); border: 3px solid var(--ink); border-radius: 9px; padding: 1px 9px; margin: 0 2px; display: inline-block; box-shadow: 0 2px 0 var(--ink); }
 #wrong { position: absolute; top: 40%; left: 50%; translate: -50% 0; background: var(--coral); color: var(--ink); border: 5px solid var(--ink); border-radius: 99px; padding: 8px 26px; font-size: 26px; display: none; }
 #wrong.on { display: block; }
+#back { position: absolute; top: calc(40% + 64px); left: 50%; translate: -50% 0; background: var(--lemon); color: var(--ink); border: 5px solid var(--ink); border-radius: 99px; padding: 10px 24px; font: 900 20px Nunito, sans-serif; display: none; pointer-events: auto; cursor: pointer; }
+#back.on { display: block; }
+#back::after { content: ' (R)'; opacity: 0.7; }
+body.touch #back::after { content: ''; }
+body.roam #place, body.roam #laps, body.roam #item { display: none; }
 
 #rush { position: fixed; inset: -10%; opacity: 0; pointer-events: none; transition: opacity 0.2s;
   background: repeating-conic-gradient(from 0deg, rgba(255, 248, 231, 0.75) 0deg 0.7deg, transparent 0.9deg 5deg, rgba(255, 248, 231, 0.5) 5.2deg 5.6deg, transparent 5.8deg 11deg);
@@ -172,5 +178,9 @@ body.touch #caller { bottom: auto; top: 172px; max-width: 58vw; font-size: 15px;
   #menu .panel { width: min(400px, 100%); padding: 10px 12px; }
   #menu h2, #tag { display: none; }
   #drivers svg { max-width: 48px; }
-  #menu .big { min-height: 48px; font-size: 21px; }
+  /* Both ways to play share a row on short screens. */
+  #menu .panel { display: flex; flex-wrap: wrap; column-gap: 8px; }
+  #menu .panel > * { flex: 1 0 100%; }
+  #menu #go { flex: 1 1 56%; min-height: 48px; font-size: 19px; }
+  #menu #roam { flex: 1 1 36%; font-size: 15px; }
   #levels button, #menu .soft { min-height: 44px; } body.touch #caller { top: 132px; } #big { top: 30%; } }

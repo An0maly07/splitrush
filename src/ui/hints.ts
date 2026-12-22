@@ -34,7 +34,7 @@ export class Hints {
     if (race.time < 0 || (race.time < 6 && k.speed < 5)) want = touch ? null : 'gas';
     else if (k.tier > 0) want = 'release';
     else if (k.item && k.roulette <= 0) want = 'item';
-    else if (!k.grounded && k.air > 0.15 && k.bounced === 0 && !k.trick) want = 'trick';
+    else if (!k.grounded && k.air > 0.15 && !k.hopping && !k.trick) want = 'trick';
     else if (race.time > 7 && k.grounded) {
       const bend = Math.abs(race.track.main.at((k.spot.s + 30) % race.track.length).k);
       if (bend > 1 / 75 || this.shown === 'drift') want = 'drift';

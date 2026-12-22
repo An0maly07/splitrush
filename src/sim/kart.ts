@@ -5,45 +5,51 @@ import type { Spot, Track } from './track';
 /** Every number that shapes how driving feels lives here. */
 export const TUNE = {
   topSpeed: 40,
-  accel: 25,
+  accel: 20,
   brake: 54,
   coast: 10,
   reverse: 12,
   /** How fast the wheels answer the stick, and how fast they straighten. */
-  steerIn: 13,
-  steerOut: 20,
-  turnSlow: 2.5,
-  turnFast: 1.24,
+  steerIn: 8,
+  steerOut: 11,
+  turnSlow: 2.3,
+  turnFast: 0.98,
   turnBrake: 1.35,
   turnScrub: 0.07,
   driftMinSpeed: 15,
-  driftBase: 0.9,
-  driftRange: 0.7,
-  driftAngle: 0.52,
-  driftKick: 3.6,
+  driftBase: 0.56,
+  driftRange: 0.64,
+  driftAngle: 0.4,
+  driftKick: 5,
+  /** The back end whips round as a drift begins, then settles: extra angle and seconds. */
+  driftSwing: 0.72,
+  driftSwingTime: 1.15,
   /** Seconds of charge for each tier, and the boost each one pays out. */
-  driftTiers: [0.7, 1.55, 2.7],
-  driftBoosts: [0.7, 1.25, 2.1],
+  driftTiers: [1.25, 3.2, 5.3],
+  driftBoosts: [0.62, 1.67, 2.63],
+  driftPower: 0.78,
   boostTop: 1.32,
   boostAccel: 78,
   padBoost: 1.0,
   trickBoost: 0.9,
   startBoost: 1.4,
   slipBoost: 1.0,
-  // Cartoon physics: quick to leave the ground, floaty at the top, quick to drop.
-  hop: 4.3,
-  gravityUp: 29,
-  gravityTop: 15,
-  gravityDown: 34,
+  // A hop is a quick snap. Jumps off ramps hang for about a second.
+  hop: 6,
+  gravityHop: 40,
+  gravityUp: 22,
+  gravityTop: 18,
+  gravityDown: 25,
   gravityGlide: 12.5,
-  /** Share of the fall given back as a bounce, and how many times. */
-  bounce: 0.4,
-  bounces: 2,
   boing: 14.5,
   launch: 11,
-  airTurn: 0.75,
-  grassTop: 0.52,
-  cutTop: 0.62,
+  airTurn: 0.5,
+  grassTop: 0.56,
+  trailTop: 0.72,
+  waterTop: 0.66,
+  /** Hills steeper than this are walls, and gentler ones slow or speed you off the road. */
+  steep: 0.95,
+  slope: 12,
   radius: 1.15,
 } as const;
 
@@ -61,7 +67,7 @@ export interface Input {
 export const NO_INPUT: Input = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, flip: false, look: false };
 
 export type GameEvent =
-  | { type: 'boing' | 'launch' | 'bounce' | 'coin' | 'guard' | 'rescue'; kart: number; power?: number }
+  | { type: 'boing' | 'launch' | 'coin' | 'guard' | 'rescue' | 'skipped' | 'splash'; kart: number; power?: number }
   | { type: 'hop' | 'land' | 'trick' | 'pad' | 'slip' | 'wall' | 'respawn' | 'startBoost' | 'startStall'; kart: number; power?: number }
   | { type: 'driftTier' | 'driftBoost'; kart: number; tier: number }
   | { type: 'bump'; kart: number; other: number }
@@ -91,7 +97,8 @@ export class Kart {
   trick = false;
   /** Hanging from a balloon after the canyon ramp. */
   glide = false;
-  bounced = 0;
+  /** In the air from a hop, not a jump. */
+  hopping = false;
   /** Fell into the canyon and is waiting to be lifted out. */
   lost = false;
   coins = 0;
@@ -102,6 +109,8 @@ export class Kart {
   steer = 0;
 
   drift = 0;
+  /** Seconds since this drift began. */
+  driftAge = 0;
   charge = 0;
   tier = 0;
   private driftHeld = false;
@@ -115,6 +124,10 @@ export class Kart {
   spring = 0;
   slip = 0;
   stuck = 0;
+  /** Where the road was left, and how far has been driven since. */
+  away: { s: number; dist: number; driven: number } | null = null;
+  /** Seconds spent on a part of the road that skips too much of the lap. */
+  skipped = 0;
   /** Time since the hedge was touched, and the way back to the road. */
   private brushed = 0;
   private hedgeX = 0;
@@ -139,6 +152,11 @@ export class Kart {
     return this.spin > 0 || this.sticky > 0;
   }
 
+  /** How far into the opening whip of a drift: 0 to 1 and back to 0. */
+  get swing() {
+    return this.drift !== 0 && this.driftAge < TUNE.driftSwingTime ? Math.sin((Math.PI * this.driftAge) / TUNE.driftSwingTime) ** 2 : 0;
+  }
+
   put(track: Track, s: number, l: number) {
     const p = track.place(s, l);
     this.x = this.px = p.x;
@@ -150,13 +168,14 @@ export class Kart {
     this.boost = this.spin = this.sticky = this.stuck = 0;
     this.glide = this.trick = this.guard = false;
     this.grounded = true;
-    this.bounced = this.air = this.slide = this.steer = 0;
+    this.hopping = false;
+    this.air = this.slide = this.steer = 0;
     this.spot = track.locate(this.x, this.z, track.main.idx(Math.round(s / track.main.step)));
   }
 
   giveBoost(t: number, power = 1) {
+    this.boostPower = this.boost > 0 ? Math.max(this.boostPower, power) : power;
     this.boost = Math.max(this.boost, t);
-    this.boostPower = power;
   }
 
   cancelDrift() {
@@ -186,9 +205,11 @@ export class Kart {
     this.kz -= this.kz * fade;
 
     const before = this.spot;
-    this.spot = track.locate(this.x, this.z, before.hint);
+    this.spot = track.locate(this.x, this.z, before.hint, this.y);
+    this.obstacles(before, track);
     if (this.spot.out > 0) this.hitWall(dt, track, emit);
-    this.vertical(dt, before, input, track, emit);
+    if (this.spot.surface === 'water' && before.surface !== 'water') emit({ type: 'splash', kart: this.id });
+    this.vertical(dt, before, track, emit);
 
     let ds = this.spot.s - before.s;
     ds = mod(ds + track.length / 2, track.length) - track.length / 2;
@@ -198,10 +219,35 @@ export class Kart {
       if (this.boost < TUNE.padBoost - 0.35) emit({ type: 'pad', kart: this.id });
       this.giveBoost(TUNE.padBoost, 1);
     }
-    if (this.y - this.spot.y < 0.9 && this.vy < 6 && track.boingAt(this.spot.s, this.spot.l)) {
+    if (this.y - this.spot.y < 0.9 && this.vy < 6 && track.boingAt(this.x, this.z)) {
       this.leap(TUNE.boing);
       emit({ type: 'boing', kart: this.id });
     }
+  }
+
+  /** Trees, houses and steep hillsides count as walls. */
+  private obstacles(before: Spot, track: Track) {
+    const w = this.spot;
+    if (w.off < 5) return;
+    const hit = track.land.touching(this.x, this.z, this.y, TUNE.radius);
+    if (hit) {
+      const dx = this.x - hit.x, dz = this.z - hit.z, d = Math.hypot(dx, dz) || 1;
+      Object.assign(w, { nx: dx / d, nz: dz / d, tx: -dz / d, tz: dx / d, out: hit.r + TUNE.radius - d });
+      if (Math.sin(this.dir) * w.tx + Math.cos(this.dir) * w.tz < 0) { w.tx *= -1; w.tz *= -1; }
+      return;
+    }
+    if (!this.grounded || w.surface === 'void') return;
+    const mx = this.x - this.px, mz = this.z - this.pz, moved = Math.hypot(mx, mz);
+    if (moved < 0.01) return;
+    const rise = (w.y - before.y) / moved;
+    if (rise > TUNE.steep) {
+      const sx = track.locate(this.x + 1.5, this.z, w.hint, this.y).y - track.locate(this.x - 1.5, this.z, w.hint, this.y).y;
+      const sz = track.locate(this.x, this.z + 1.5, w.hint, this.y).y - track.locate(this.x, this.z - 1.5, w.hint, this.y).y;
+      const g = Math.hypot(sx, sz) || 1;
+      const nx = g > 0.01 ? -sx / g : -mx / moved, nz = g > 0.01 ? -sz / g : -mz / moved;
+      Object.assign(w, { nx, nz, tx: -nz, tz: nx, out: Math.max(0.05, -(mx * nx + mz * nz)) });
+      if (Math.sin(this.dir) * w.tx + Math.cos(this.dir) * w.tz < 0) { w.tx *= -1; w.tz *= -1; }
+    } else if (this.boost <= 0) this.speed -= clamp(rise, -0.6, 0.9) * TUNE.slope * Math.sign(this.speed) * (1 / 60);
   }
 
   /** Leave the ground with a spring. */
@@ -210,7 +256,7 @@ export class Kart {
     this.grounded = false;
     this.air = 0;
     this.trick = false;
-    this.bounced = 0;
+    this.hopping = false;
   }
 
   private drifting(dt: number, input: Input, steer: number, emit: (e: GameEvent) => void) {
@@ -223,30 +269,31 @@ export class Kart {
     }
     if (pressed && this.grounded && this.spin <= 0) {
       this.leap(TUNE.hop);
-      this.bounced = TUNE.bounces;
+      this.hopping = true;
       emit({ type: 'hop', kart: this.id });
     }
     // Drift starts as soon as the button and a direction are both held.
     if (this.drift === 0 && input.drift && Math.abs(steer) > 0.3 && this.speed > TUNE.driftMinSpeed && this.spin <= 0 && this.sticky <= 0 && !this.glide && (this.grounded || this.air < 0.3)) {
       this.drift = Math.sign(steer);
-      this.charge = this.tier = 0;
+      this.charge = this.tier = this.driftAge = 0;
       // The back end swings out before the tyres bite.
       this.kx += Math.cos(this.dir) * this.drift * TUNE.driftKick;
       this.kz -= Math.sin(this.dir) * this.drift * TUNE.driftKick;
     }
     if (this.drift === 0) return;
+    this.driftAge += dt;
     if (this.spin > 0 || this.speed < TUNE.driftMinSpeed * 0.75 || this.sticky > 0) return this.cancelDrift();
     if (!input.drift) {
       if (this.tier > 0) {
-        this.giveBoost(TUNE.driftBoosts[this.tier - 1], 1);
+        this.giveBoost(TUNE.driftBoosts[this.tier - 1], TUNE.driftPower);
         emit({ type: 'driftBoost', kart: this.id, tier: this.tier });
       }
       return this.cancelDrift();
     }
     if (this.grounded) {
       const tight = steer * this.drift;
-      const onGrass = this.spot.surface === 'grass' ? 0.4 : 1;
-      this.charge += dt * onGrass * (tight > 0.2 ? 1.25 : tight < -0.2 ? 0.75 : 1);
+      const onGrass = this.spot.surface === 'road' ? 1 : 0.5;
+      this.charge += dt * onGrass * (tight > -0.3 ? 1 : 0.6);
       const tier = TUNE.driftTiers.filter((t) => this.charge >= t).length;
       if (tier > this.tier) {
         this.tier = tier;
@@ -261,7 +308,8 @@ export class Kart {
     if (boosting) top *= 1 + (TUNE.boostTop - 1) * this.boostPower;
     else if (this.grounded) {
       if (this.spot.surface === 'grass') top *= TUNE.grassTop;
-      if (this.spot.surface === 'cut') top *= TUNE.cutTop;
+      if (this.spot.surface === 'trail') top *= TUNE.trailTop;
+      if (this.spot.surface === 'water') top *= TUNE.waterTop;
       if (this.drift === 0) top *= 1 - TUNE.turnScrub * Math.abs(this.steer);
     }
     if (this.sticky > 0) top *= 0.4;
@@ -278,7 +326,7 @@ export class Kart {
       this.speed = Math.max(0, this.speed - TUNE.brake * (gas > 0.1 ? 0.55 : 1) * brake * dt);
     } else if (this.speed > top) {
       // Bleed extra speed gently after a boost, quickly in grass or goo.
-      const rate = this.slowed || this.spot.surface === 'grass' ? 34 : 13;
+      const rate = this.slowed ? 34 : this.spot.surface === 'grass' ? 22 : 13;
       this.speed = Math.max(top, this.speed - rate * dt);
     } else if (boosting) {
       this.speed = Math.min(top, this.speed + TUNE.boostAccel * dt);
@@ -312,7 +360,7 @@ export class Kart {
     }
     // Steering right is a clockwise turn seen from above, so yaw goes down.
     this.dir -= rate * dt;
-    this.slide = lerp(this.slide, this.drift * TUNE.driftAngle * (1 + 0.25 * this.steer * this.drift), damp(7, dt));
+    this.slide = lerp(this.slide, this.drift * (TUNE.driftAngle * (1 + 0.35 * this.steer * this.drift) + TUNE.driftSwing * this.swing), damp(this.drift ? 12 : 7, dt));
     // The nose leads into the turn, then the kart follows it.
     const nose = this.dir - (this.drift === 0 ? clamp(rate, -2, 2) * 0.13 : 0);
     this.yaw += angDiff(nose, this.yaw) * damp(18, dt);
@@ -337,8 +385,6 @@ export class Kart {
       this.kz += w.nz * back;
       if (into > 5) {
         emit({ type: 'wall', kart: this.id, power: into });
-        // Rubbery hedges fling you off the ground a little.
-        if (this.grounded && into > 8) { this.leap(clamp(into * 0.3, 2.5, 6)); this.bounced = 1; }
         this.cancelDrift();
       }
       this.speed *= 1 - 0.6 * frac * frac;
@@ -349,14 +395,14 @@ export class Kart {
       const along = Math.atan2(w.tx * fwd + w.nx * 0.25, w.tz * fwd + w.nz * 0.25);
       this.dir += angDiff(along, this.dir) * damp(into > 5 ? 12 : 6, dt);
     }
-    this.spot = track.locate(this.x, this.z, w.hint);
+    this.spot = track.locate(this.x, this.z, w.hint, this.y);
   }
 
-  private vertical(dt: number, before: Spot, input: Input, track: Track, emit: (e: GameEvent) => void) {
+  private vertical(dt: number, before: Spot, track: Track, emit: (e: GameEvent) => void) {
     const ground = this.spot.y;
     const climb = clamp((ground - before.y) / dt, -40, 40);
     const c = track.def.canyon, lip = c.s + c.len;
-    if (before.s <= lip && this.spot.s > lip && this.spot.s < lip + 10 && this.y - before.y < 1.5) {
+    if (before.s <= lip && this.spot.s > lip && this.spot.s < lip + 10 && this.spot.off < 3 && this.y - before.y < 1.5) {
       // The canyon ramp always throws far enough, however slowly you got here.
       this.leap(TUNE.launch);
       this.glide = true;
@@ -369,7 +415,7 @@ export class Kart {
       this.lost = true;
       return;
     }
-    const g = this.glide ? TUNE.gravityGlide : this.air > 0.12 && Math.abs(this.vy) < 5 && this.bounced === 0 ? TUNE.gravityTop : this.vy > 0 ? TUNE.gravityUp : TUNE.gravityDown;
+    const g = this.glide ? TUNE.gravityGlide : this.hopping ? TUNE.gravityHop : this.air > 0.12 && Math.abs(this.vy) < 4 ? TUNE.gravityTop : this.vy > 0 ? TUNE.gravityUp : TUNE.gravityDown;
     this.vy -= g * dt;
     if (this.glide) this.vy = Math.max(this.vy, -13);
     const next = this.y + this.vy * dt;
@@ -379,7 +425,6 @@ export class Kart {
       if (next <= ground || drop < 0.32) {
         this.y = ground;
         this.vy = clamp(climb, -14, 12);
-        this.bounced = 0;
         return;
       }
       this.leap(this.vy);
@@ -395,13 +440,6 @@ export class Kart {
       }
       if (this.air > 0.3) emit({ type: 'land', kart: this.id, power: fall });
       this.air = 0;
-      // Bounce like a rubber ball. Holding drift sticks the landing instead.
-      if (fall > 8.5 && this.bounced < TUNE.bounces && !input.drift && this.spin <= 0) {
-        this.bounced++;
-        this.vy = clamp(climb, -6, 8) + Math.min(fall, 22) * TUNE.bounce;
-        emit({ type: 'bounce', kart: this.id, power: fall });
-        return;
-      }
       this.vy = clamp(climb, -14, 12);
       this.grounded = true;
       return;

@@ -1,7 +1,8 @@
 import { clamp, lerp, mod, smooth } from './math';
+import { Land, VERGE, type LandDef } from './land';
 import { Path, type Point3 } from './path';
 
-export type Surface = 'road' | 'grass' | 'cut' | 'void';
+export type Surface = 'road' | 'grass' | 'trail' | 'water' | 'void';
 
 type Span = { from: number; to: number };
 
@@ -11,8 +12,6 @@ export interface TrackDef {
   laps: number;
   points: Point3[];
   halfWidth: number;
-  grass: number;
-  shortcut: { from: number; to: number; via: Point3[]; halfWidth: number };
   /** Distances along the lap, and lateral offsets where they matter. */
   ramps: { s: number; len: number; h: number }[];
   /** Rolling bumps in the road. */
@@ -21,27 +20,34 @@ export interface TrackDef {
   canyon: { s: number; len: number; h: number; land: number };
   bridges: Span[];
   tunnel: Span;
+  /** Stretches with a soft hedge on both sides. Everywhere else is open. */
+  hedges: Span[];
   /** Springy mushrooms set into the road. */
   boings: { s: number; l: number }[];
   pads: { s: number; l: number }[];
   boxRows: number[];
   /** Lines of fizz drops, running from offset l to offset m. */
   coins: { s: number; l: number; m: number; n: number }[];
+  land: LandDef;
 }
 
 export const PAD_LEN = 8;
-export const PAD_HALF = 2.5;
+export const PAD_HALF = 2.8;
 export const BOING_RADIUS = 2.7;
+/** Gaining this many metres more than you drove counts as skipping part of the lap. */
+export const MAX_CUT = 160;
 
 /** Where something is relative to the track. */
 export interface Spot {
   s: number;
   l: number;
   y: number;
-  /** Height the road has here, even over a gap. */
+  /** Height the road or cliff top has here, even over a gap. */
   deck: number;
   surface: Surface;
-  /** How far past the edge, and the direction back to the track. */
+  /** Metres from the road edge. Zero or less is on the road. */
+  off: number;
+  /** How far into a wall, and the direction out of it and along it. */
   out: number;
   nx: number;
   nz: number;
@@ -52,17 +58,14 @@ export interface Spot {
 
 export class Track {
   readonly main: Path;
-  readonly cut: Path;
+  readonly land: Land;
   readonly length: number;
   /** Lateral offset of the ideal racing line at each main sample. */
   readonly line: number[];
-  private cutA = 0;
-  private cutB = 0;
-  private mainA = 0;
-  private mainB = 0;
+  readonly boings: { x: number; y: number; z: number }[];
 
   constructor(readonly def: TrackDef) {
-    this.main = new Path(def.points, true, 2, def.halfWidth, def.grass);
+    this.main = new Path(def.points, true, 2, def.halfWidth, 7);
     this.length = this.main.length;
     for (const s of def.boxRows) {
       const c = Math.round(s / this.main.step);
@@ -71,45 +74,25 @@ export class Track {
         m.hw = Math.max(m.hw, def.halfWidth + 1.8 * (1 - smooth(6, 16, Math.abs(i))));
       }
     }
-    for (const b of def.bridges) {
-      this.main.samples.forEach((m, i) => {
+    const verge = (spans: Span[], width: number) => {
+      for (const b of spans) this.main.samples.forEach((m, i) => {
         const s = i * this.main.step;
         const on = smooth(b.from - 12, b.from, s) * (1 - smooth(b.to, b.to + 12, s));
-        m.gl = lerp(m.gl, 1.4, on);
-        m.gr = lerp(m.gr, 1.4, on);
+        m.gl = lerp(m.gl, width, on);
+        m.gr = lerp(m.gr, width, on);
       });
-    }
-    const a = this.main.at(def.shortcut.from), b = this.main.at(def.shortcut.to);
-    const lead = 14;
-    this.cut = new Path(
-      [
-        [a.x, a.y, a.z],
-        [a.x + a.tx * lead, this.main.at(def.shortcut.from + lead).y, a.z + a.tz * lead],
-        ...def.shortcut.via,
-        [b.x - b.tx * lead, this.main.at(def.shortcut.to - lead).y, b.z - b.tz * lead],
-        [b.x, b.y, b.z],
-      ],
-      false, 2, def.shortcut.halfWidth, 1.2,
-    );
-    // The stretch of the shortcut that lies outside the main corridor maps
-    // evenly onto the main road it skips, so race progress never jumps.
-    let first = -1, last = 0;
-    this.cut.samples.forEach((c, i) => {
-      const p = this.main.project(c.x, c.z);
-      if (Math.abs(p.l) > this.corridor(p.s, p.l)) {
-        if (first < 0) { first = i; this.mainA = p.s; }
-        last = i;
-        this.mainB = p.s;
-      }
+    };
+    verge(def.bridges, 1.4);
+    verge([def.tunnel], 4);
+    const c = def.canyon, lip = c.s + c.len, mid = this.main.at((lip + c.land) / 2);
+    this.land = new Land(this.main, (i) => this.onBridge(i * this.main.step), def.land, {
+      x: mid.x, z: mid.z, tx: mid.tx, tz: mid.tz, rx: -mid.tz, rz: mid.tx, half: (c.land - lip) / 2, west: 230, east: 700, floor: this.main.at(c.land).y - 46,
     });
-    this.cutA = first * this.cut.step;
-    this.cutB = last * this.cut.step;
     this.line = this.racingLine();
-  }
-
-  corridor(s: number, l: number) {
-    const m = this.main.at(s);
-    return m.hw + (l > 0 ? m.gr : m.gl);
+    this.boings = [
+      ...def.boings.map((b) => this.place(b.s, b.l)),
+      ...def.land.boings.map(([x, z]) => ({ x, y: this.land.height(x, z), z })),
+    ];
   }
 
   /** Ramps and ripples on top of the plain road. */
@@ -141,50 +124,69 @@ export class Track {
     return this.def.bridges.some((b) => s > b.from && s < b.to);
   }
 
-  boingAt(s: number, l: number) {
-    return this.def.boings.some((b) => Math.hypot(mod(s - b.s + 20, this.length) - 20, l - b.l) < BOING_RADIUS);
+  /** What stands along the edge of the road here, if anything. */
+  walled(s: number): 'rail' | 'log' | 'hedge' | null {
+    if (this.onBridge(s)) return 'rail';
+    if (s > this.def.tunnel.from && s < this.def.tunnel.to) return 'log';
+    return this.def.hedges.some((h) => s > h.from && s < h.to) ? 'hedge' : null;
   }
 
-  /** Height of the main ribbon, ramps included. */
-  height(s: number, l: number) {
-    return this.main.at(s).y + this.rampHeight(s, l);
+  boingAt(x: number, z: number) {
+    return this.boings.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < BOING_RADIUS ** 2);
   }
 
-  locate(x: number, z: number, hint = -1): Spot {
-    const m = this.main.project(x, z, hint);
-    const mp = this.main.at(m.s);
+  /**
+   * Where a point is on the lap and what is under it. The hint is the last
+   * known road sample. The height tells a kart on a bridge from one below it.
+   */
+  locate(x: number, z: number, hint = -1, y = Infinity): Spot {
+    let m = this.main.project(x, z, hint);
+    let mp = this.main.at(m.s);
+    // Out in the fields, look further along the road for the closest part.
+    if (hint >= 0 && Math.abs(m.l) > mp.hw + 12) {
+      m = this.main.project(x, z, hint, 65);
+      mp = this.main.at(m.s);
+    }
+    const side = Math.sign(m.l) || 1, wide = Math.abs(m.l), wall = this.walled(m.s);
     const limit = mp.hw + (m.l > 0 ? mp.gr : mp.gl);
-    const inMain = Math.abs(m.l) <= limit;
-    const onRoad = Math.abs(m.l) <= mp.hw;
-    const near = m.s > this.def.shortcut.from - 20 && m.s < this.def.shortcut.to + 20;
-    if (near && !onRoad) {
-      const c = this.cut.project(x, z);
-      const cp = this.cut.at(c.s);
-      const half = cp.hw + cp.gl;
-      const inside = c.s > this.cut.step && c.s < this.cut.length - this.cut.step;
-      if (inside && (Math.abs(c.l) <= half || (!inMain && Math.abs(c.l) - half < Math.abs(m.l) - limit))) {
-        const w = smooth(mp.hw, limit, Math.abs(m.l));
-        const s = inMain ? m.s : this.cutToMain(c.s);
-        const out = inMain ? 0 : Math.max(0, Math.abs(c.l) - half);
-        const sign = Math.sign(c.l) || 1;
-        return {
-          s, l: m.l, y: inMain ? lerp(mp.y + this.rampHeight(m.s, m.l), cp.y, w) : cp.y, deck: cp.y,
-          surface: 'cut', out, nx: -cp.rx * sign, nz: -cp.rz * sign, tx: cp.tx, tz: cp.tz,
-          hint: inMain ? m.i : Math.round(s / this.main.step),
-        };
+    const spot: Spot = {
+      s: m.s, l: m.l, y: mp.y, deck: mp.y, surface: 'road', off: wide - mp.hw, out: 0,
+      nx: -mp.rx * side, nz: -mp.rz * side, tx: mp.tx, tz: mp.tz, hint: m.i,
+    };
+    if (wall === 'rail') {
+      if (y > mp.y - 3 && wide < limit + 1.5) {
+        spot.y += this.rampHeight(m.s, m.l);
+        spot.out = Math.max(0, wide - limit);
+        spot.off = Math.min(0, spot.off);
+        return spot;
+      }
+    } else if (wall) {
+      const thick = wall === 'log' ? 5 : 3;
+      if (wide > limit && wide < limit + 1.5) spot.out = wide - limit;
+      else if (wide > limit && wide < limit + thick) {
+        spot.out = limit + thick - wide;
+        spot.nx *= -1;
+        spot.nz *= -1;
       }
     }
-    const sign = Math.sign(m.l) || 1;
     const gap = this.isGap(m.s);
-    return {
-      s: m.s, l: m.l, y: gap ? mp.y - 60 : mp.y + this.rampHeight(m.s, m.l), deck: mp.y,
-      surface: gap ? 'void' : onRoad || this.onBridge(m.s) ? 'road' : 'grass',
-      out: Math.max(0, Math.abs(m.l) - limit), nx: -mp.rx * sign, nz: -mp.rz * sign, tx: mp.tx, tz: mp.tz, hint: m.i,
-    };
-  }
-
-  private cutToMain(sc: number) {
-    return lerp(this.mainA, this.mainB, clamp((sc - this.cutA) / (this.cutB - this.cutA), 0, 1));
+    if (wide <= mp.hw && wall !== 'rail' && !gap) {
+      spot.y += this.rampHeight(m.s, m.l);
+      return spot;
+    }
+    const { land } = this;
+    let ground = land.height(x, z);
+    const rim = gap && wide < mp.hw + VERGE ? mp.y : land.read(land.rim, x, z);
+    if (rim - ground > 8) return { ...spot, y: ground, deck: rim, surface: 'void' };
+    spot.surface = land.read(land.trail, x, z) < 0 ? 'trail' : 'grass';
+    if (wall !== 'rail' && wide < mp.hw + VERGE) ground = lerp(mp.y + this.rampHeight(m.s, m.l), ground, smooth(mp.hw, mp.hw + VERGE, wide));
+    const water = land.water(x, z, ground);
+    if (water !== null) {
+      ground = water - 0.2;
+      spot.surface = 'water';
+    }
+    spot.y = spot.deck = ground;
+    return spot;
   }
 
   padAt(s: number, l: number) {
@@ -212,7 +214,7 @@ export class Track {
         const mx = (S[a].x + S[a].rx * off[a] + S[b].x + S[b].rx * off[b]) / 2;
         const mz = (S[a].z + S[a].rz * off[a] + S[b].z + S[b].rz * off[b]) / 2;
         const want = (mx - s.x) * s.rx + (mz - s.z) * s.rz;
-        const lim = s.hw - 2.6;
+        const lim = s.hw - 3;
         off[i] = clamp(lerp(off[i], want, 0.5), -lim, lim);
       }
     }
@@ -220,36 +222,75 @@ export class Track {
   }
 }
 
-/** Spring Hollow: a sunny island of bouncy mushrooms. */
+/** Spring Hollow: a sunny island of bouncy mushrooms, wide open from coast to coast. */
 export const SPRING_HOLLOW: TrackDef = {
   id: 'spring_hollow',
   name: 'Spring Hollow',
-  laps: 3,
-  halfWidth: 11,
-  grass: 8,
+  laps: 2,
+  halfWidth: 15,
   points: [
-    [0, 0, 0], [0, 0, 90], [4, 2, 165], [40, 7, 232], [112, 12, 262], [185, 12, 236], [222, 9, 175],
-    [224, 5, 105], [222, 3, 35], [262, 3, -12], [325, 5, -8], [372, 10, 40], [378, 16, 110], [372, 24, 180],
-    [402, 31, 238], [462, 34, 250], [516, 33, 206], [530, 29, 130], [524, 22, 45], [522, 16, -35],
-    [480, 12, -100], [410, 12, -122], [345, 13, -100], [306, 16, -45], [300, 17, 20], [284, 17, 72],
-    [228, 16, 100], [160, 14, 98], [104, 12, 66], [86, 9, 0], [92, 5, -66], [72, 2, -128], [30, 0, -154],
-    [-8, 0, -122], [-3, 0, -60],
+    [0, 4, 0], [0, 4, 136], [0, 4, 280], [2, 5, 410], [22, 6, 486], [92, 8, 512], [255, 9, 510],
+    [400, 9, 510], [544, 9, 476], [654, 11, 416], [748, 16, 442], [774, 22, 552], [837, 30, 659], [944, 38, 693],
+    [1037, 48, 629], [1050, 57, 518], [990, 65, 425], [999, 73, 332], [1075, 79, 255], [1084, 80, 162], [1075, 58, 26],
+    [1054, 54, -68], [986, 48, -170], [892, 42, -225], [790, 37, -255], [688, 33, -221], [595, 30, -119], [476, 27, -51],
+    [357, 23, -94], [319, 20, -204], [387, 16, -310], [510, 12, -344], [616, 10, -280], [650, 9, -174], [652, 8, -68],
+    [654, 8, 40], [630, 7, 112], [562, 7, 136], [494, 6, 106], [446, 6, 56], [388, 5, 48], [340, 5, 92],
+    [284, 5, 120], [224, 4, 88], [184, 4, 8], [164, 4, -70], [132, 4, -157], [60, 4, -225], [4, 4, -162],
+    [0, 4, -68],
   ],
-  shortcut: { from: 932, to: 1212, via: [[398, 29, 206], [452, 34, 196], [500, 33, 178]], halfWidth: 4.6 },
-  ramps: [{ s: 118, len: 11, h: 2.4 }, { s: 1572, len: 11, h: 2.6 }],
-  ripples: [{ from: 372, to: 474, height: 1, wave: 17 }],
-  canyon: { s: 1276, len: 16, h: 3.4, land: 1354 },
-  bridges: [{ from: 1662, to: 1908 }],
-  tunnel: { from: 822, to: 908 },
-  boings: [{ s: 2062, l: -5 }, { s: 2086, l: 1 }, { s: 2110, l: 6 }],
+  ramps: [{ s: 196, len: 13, h: 2.8 }, { s: 1362, len: 13, h: 3 }, { s: 3132, len: 13, h: 3 }, { s: 4896, len: 13, h: 3 }],
+  ripples: [{ from: 3966, to: 4079, height: 1.1, wave: 19 }],
+  canyon: { s: 2234, len: 20, h: 4.4, land: 2374 },
+  bridges: [{ from: 731, to: 1014 }, { from: 2922, to: 3054 }],
+  tunnel: { from: 2700, to: 2810 },
+  hedges: [{ from: 2136, to: 2252 }],
+  boings: [{ s: 2490, l: -7 }, { s: 2516, l: 1 }, { s: 2542, l: 8 }],
   pads: [
-    { s: 262, l: -5 }, { s: 500, l: 4 }, { s: 700, l: -5 }, { s: 812, l: 0 }, { s: 1244, l: -5 }, { s: 1244, l: 5 },
-    { s: 1450, l: 5 }, { s: 1640, l: 0 }, { s: 1880, l: -4 }, { s: 2170, l: 6 }, { s: 2330, l: 0 },
+    { s: 96, l: -6 }, { s: 392, l: -7 }, { s: 717, l: 0 }, { s: 866, l: -6 }, { s: 866, l: 6 }, { s: 1076, l: 7 }, { s: 1316, l: -6 }, { s: 1546, l: 7 },
+    { s: 1826, l: -7 }, { s: 2116, l: 6 }, { s: 2212, l: -7 }, { s: 2212, l: 7 }, { s: 2626, l: 0 }, { s: 2756, l: 0 }, { s: 2908, l: 0 }, { s: 3096, l: 6 },
+    { s: 3366, l: -7 }, { s: 3706, l: 7 }, { s: 3916, l: 0 }, { s: 4187, l: 6 }, { s: 4548, l: -6 }, { s: 4806, l: 0 }, { s: 5209, l: 6 },
   ],
-  boxRows: [205, 640, 1068, 1500, 1950],
+  boxRows: [339, 956, 1466, 1966, 2596, 3256, 3826, 4391, 4979],
   coins: [
-    { s: 60, l: -5, m: 5, n: 6 }, { s: 300, l: 7, m: 7, n: 5 }, { s: 560, l: -4, m: -8, n: 6 }, { s: 760, l: 4, m: 0, n: 6 },
-    { s: 850, l: 0, m: 0, n: 8 }, { s: 1110, l: -7, m: -7, n: 6 }, { s: 1400, l: -4, m: 6, n: 7 }, { s: 1720, l: 0, m: 0, n: 8 },
-    { s: 1800, l: 6, m: 6, n: 5 }, { s: 2010, l: -6, m: -4, n: 5 }, { s: 2230, l: 8, m: 8, n: 7 },
+    { s: 70, l: -7, m: 7, n: 7 }, { s: 250, l: 0, m: 0, n: 5 }, { s: 546, l: 9, m: 9, n: 8 }, { s: 757, l: 0, m: 0, n: 10 }, { s: 1126, l: -5, m: -10, n: 7 },
+    { s: 1246, l: 9, m: 9, n: 6 }, { s: 1566, l: -9, m: -9, n: 8 }, { s: 1726, l: -10, m: 0, n: 7 }, { s: 2026, l: 9, m: 9, n: 6 }, { s: 2416, l: -6, m: 6, n: 7 },
+    { s: 2716, l: 5, m: 5, n: 8 }, { s: 2956, l: -6, m: -6, n: 9 }, { s: 3186, l: -8, m: 4, n: 7 }, { s: 3466, l: 9, m: 9, n: 7 }, { s: 3626, l: 10, m: 2, n: 7 },
+    { s: 3996, l: 0, m: 0, n: 9 }, { s: 4290, l: 9, m: 9, n: 8 }, { s: 4708, l: -8, m: 8, n: 8 }, { s: 5059, l: -10, m: -10, n: 7 },
   ],
+  land: {
+    coast: 330,
+    peaks: [
+      { x: 905, z: 545, r: 105, h: 62 }, { x: 1270, z: 520, r: 190, h: 120 }, { x: 1330, z: 300, r: 150, h: 85 }, { x: 1180, z: 800, r: 170, h: 95 },
+      { x: 620, z: 800, r: 170, h: 90 }, { x: 400, z: 300, r: 130, h: 34 }, { x: 760, z: 180, r: 150, h: 48 }, { x: -190, z: 420, r: 160, h: 70 },
+      { x: 900, z: -20, r: 120, h: 40 }, { x: 1230, z: -190, r: 160, h: 80 }, { x: 220, z: -520, r: 170, h: 85 }, { x: 800, z: -500, r: 170, h: 95 },
+    ],
+    lakes: [{ x: 402, z: 584, rx: 190, rz: 134, level: 4.4 }, { x: 500, z: -190, rx: 78, rz: 62, level: 8 }, { x: -142, z: 52, rx: 80, rz: 112, level: 1 }],
+    trails: [
+      // The quick way past the hairpin.
+      [[137, -146], [104, -122], [60, -104], [20, -92], [0, -78]],
+      [[4, 262], [70, 268], [170, 300], [290, 270], [380, 232], [500, 250], [590, 330], [646, 420]],
+      [[380, 232], [380, 170], [392, 62]],
+      [[590, 330], [700, 300], [820, 330], [900, 400], [990, 436]],
+      [[0, 40], [-60, 120], [-70, 220], [-60, 330], [0, 400]],
+      [[128, 478], [150, 600], [230, 730], [400, 770], [570, 700], [640, 560], [600, 442]],
+      [[1040, 640], [1130, 660], [1180, 560], [1150, 420], [1082, 262]],
+      [[474, -343], [460, -450], [560, -520], [690, -440], [700, -330], [688, -221]],
+      [[60, -224], [-40, -300], [40, -420], [190, -380], [330, -246]],
+      [[652, -90], [740, -60], [800, 0], [890, 22], [980, -10], [1052, -72]],
+    ],
+    villages: [{ x: 716, z: 372, n: 13, r: 70 }, { x: 90, z: 330, n: 10, r: 62 }, { x: 250, z: -60, n: 9, r: 55 }, { x: 860, z: -330, n: 10, r: 60 }, { x: 530, z: 40, n: 9, r: 62 }],
+    mills: [[-70, 20], [560, 190], [180, 190], [330, -390], [980, -300], [700, 640]],
+    beacon: [400, 312],
+    kickers: [
+      { x: 180, z: 288, yaw: 1.7, len: 11, hw: 5, h: 3 }, { x: 540, z: 270, yaw: 0.9, len: 11, hw: 5, h: 3 }, { x: 760, z: 312, yaw: 1.3, len: 11, hw: 5, h: 3 },
+      { x: -72, z: 150, yaw: -0.06, len: 11, hw: 5, h: 3 }, { x: 300, z: 752, yaw: 1.35, len: 11, hw: 5, h: 3 }, { x: 1160, z: 450, yaw: 3.3, len: 11, hw: 5, h: 3 },
+      { x: 500, z: -487, yaw: 2.1, len: 11, hw: 5, h: 3 }, { x: 100, z: -408, yaw: 1.3, len: 11, hw: 5, h: 3 }, { x: 846, z: 14, yaw: 1.35, len: 11, hw: 5, h: 3 },
+    ],
+    boings: [[240, 330], [300, 200], [620, 260], [860, 280], [90, 200], [-110, 280], [560, -120], [730, 40], [880, 190], [760, -90], [330, -40], [120, 90], [1130, 540], [130, -330]],
+    coins: [
+      { x: 230, z: 296, yaw: 1.9, n: 8 }, { x: 420, z: 238, yaw: 1.45, n: 7 }, { x: 640, z: 312, yaw: 1.75, n: 7 }, { x: 860, z: 360, yaw: 0.9, n: 7 }, { x: -66, z: 176, yaw: 0, n: 8 },
+      { x: 240, z: 734, yaw: 1.45, n: 8 }, { x: 402, z: 560, yaw: 0, n: 8 }, { x: 1178, z: 540, yaw: 3.1, n: 7 }, { x: 520, z: -505, yaw: 1.8, n: 8 }, { x: 130, z: -404, yaw: 1.4, n: 8 },
+      { x: 760, z: -34, yaw: 0.55, n: 8 }, { x: -142, z: 34, yaw: 0, n: 9 }, { x: 104, z: -122, yaw: -1.2, n: 7 },
+    ],
+  },
 };

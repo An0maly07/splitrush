@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import { Rng, clamp, lerp, mod, smooth } from '../sim/math';
+import { CLOUD_SEA, VERGE, type Solid, type SolidKind } from '../sim/land';
+import { Rng, clamp, mod, smooth } from '../sim/math';
 import { BOING_RADIUS, PAD_HALF, PAD_LEN, type Track } from '../sim/track';
-import { C, Sculpt, canvasTexture, ground, landMaterial, maps, toon, uniforms, wobbly } from './toon';
+import { Meadow } from './meadow';
+import * as shape from './props';
+import { C, Sculpt, canvasTexture, ground, landMaterial, maps, toon, uniforms, waterMaterial, wobbly } from './toon';
 
 export interface World {
   group: THREE.Group;
@@ -11,22 +14,26 @@ export interface World {
   update(time: number, dt: number, eye: THREE.Vector3, detail: number): void;
 }
 
-const CLOUD_SEA = -34;
-const CENTRE = { x: 260, z: 55 };
+const CENTRE = { x: 540, z: 170 };
+/** Trees further than this are drawn from simpler shapes. */
+const NEAR = 125;
 type V3 = [number, number, number];
 
 export function buildWorld(track: Track): World {
   const group = new THREE.Group();
   const rng = new Rng(20);
-  const pads = roadMeshes(track, group);
-  const land = terrain(track, group);
-  bridges(track, group, land);
+  const turf = landMaterial();
+  const pads = roadMeshes(track, group, turf);
+  terrain(track, group, turf);
+  bridges(track, group);
   tunnel(track, group);
-  river(track, group);
-  scenery(track, group, rng, land);
+  water(track, group);
+  const mills = plants(track, group);
+  roadside(track, group, rng);
+  const meadow = new Meadow(track, group);
   const boings = trampolines(track, group);
   const balloons = arch(track, group);
-  sky(group, rng, land);
+  sky(group, rng, track);
   const culled = group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && !!o.userData.reach);
   const lift = balloons.map((b) => b.position.y);
   return {
@@ -36,14 +43,18 @@ export function buildWorld(track: Track): World {
       if (near) near.v = -7;
     },
     update(time, dt, eye, detail) {
+      uniforms.uEye.value.copy(eye);
+      uniforms.uDetail.value = detail;
       pads.offset.y = -time * 1.6;
       balloons.forEach((b, i) => { b.position.y = lift[i] + Math.sin(time * 1.7 + i) * 0.12; b.rotation.z = Math.sin(time * 1.2 + i * 2) * 0.05; });
+      mills.forEach((m, i) => { m.rotation.z = time * (0.5 + (i % 3) * 0.12); });
       for (const b of boings) {
         b.v += (-b.q * 260 - b.v * 7) * dt;
         b.q = clamp(b.q + b.v * dt, -0.5, 0.5);
         const q = b.q + Math.sin(time * 3 + b.mesh.position.x) * 0.03;
-        b.mesh.scale.set(1 - q * 0.4, 1 + q, 1 - q * 0.4);
+        b.mesh.scale.set(b.size * (1 - q * 0.4), b.size * (1 + q), b.size * (1 - q * 0.4));
       }
+      meadow.follow(eye, detail);
       // Small props far away are not worth drawing.
       for (const m of culled) {
         const s = m.boundingSphere!;
@@ -101,7 +112,7 @@ function stops(track: Track, from: number, to: number) {
   return [...out].sort((a, b) => a - b);
 }
 
-function roadMeshes(track: Track, group: THREE.Group) {
+function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
   const { main, def } = track;
   const L = track.length, lip = def.canyon.s + def.canyon.len - 0.02;
   const parts: THREE.Mesh[] = [];
@@ -110,10 +121,6 @@ function roadMeshes(track: Track, group: THREE.Group) {
   const road = ground({ map: maps.road, bumpMap: maps.roadBumps, bumpScale: 2.2 }, 'asphalt', 0.5);
   const planks = ground({ color: '#E3A66B' }, 'plank', 1);
   const kerb = ground({ map: maps.kerb }, 'paint', 0.8);
-  const grass = ground({ map: canvasTexture(8, 128, (c) => {
-    c.fillStyle = '#6CCB79'; c.fillRect(0, 0, 8, 128);
-    c.fillStyle = '#84D983'; c.fillRect(0, 0, 8, 64);
-  }) }, 'grass', 1);
   const cliff = ground({ color: '#C98F6C' }, 'rock', 1);
 
   // The road in stretches: broken by the canyon, and wooden on the bridges.
@@ -123,7 +130,6 @@ function roadMeshes(track: Track, group: THREE.Group) {
   cuts.push({ from: at, to: L, wood: false });
   const runs = cuts.flatMap((c) => (c.from < lip && c.to > def.canyon.land ? [{ ...c, to: lip }, { ...c, from: def.canyon.land }] : [c]));
 
-  const a = def.shortcut.from - 25, b = def.shortcut.to + 25;
   for (const run of runs) {
     const S = stops(track, run.from, run.to);
     // Chunks of the lap, so the ones out of sight can be skipped.
@@ -149,41 +155,30 @@ function roadMeshes(track: Track, group: THREE.Group) {
           r[1].y += 0.16; r[2].y += 0.16;
           return r;
         })), kerb);
-        add(strip(part.map((s) => {
-          const p = main.at(mod(s, L));
-          const w = side > 0 ? p.gr : p.gl;
-          const ls = [0.5, w * 0.35, w * 0.7, w + 0.2, w + 3].map((v) => (p.hw + v) * side);
-          const hint = Math.round(mod(s, L) / main.step);
-          const r = across(track, s, side > 0 ? ls : ls.reverse(), -0.02, 18, (x, z, y) => (s > a && s < b ? track.locate(x, z, hint).y : y));
-          r[side > 0 ? 4 : 0].y -= 2.6;
+        // Grass verge, easing down onto the open land beyond.
+        const rows = part.map((s) => {
+          const p = main.at(mod(s, L)), hint = Math.round(mod(s, L) / main.step);
+          const ls = [0.6, 3, 5.5, VERGE - 1.5, VERGE + 1.5].map((v) => (p.hw + v) * side);
+          const r = across(track, s, side > 0 ? ls : ls.reverse(), 0, 18, (x, z) => {
+            const q = track.locate(x, z, hint);
+            return q.surface === 'void' ? q.deck : q.y;
+          });
+          r[side > 0 ? 4 : 0].y -= 0.4;
           return r;
-        })), grass);
+        });
+        const g = strip(rows);
+        const lie = rows.flat().flatMap((q) => [0, track.land.read(track.land.trail, q.x, q.z), 9]);
+        g.setAttribute('lie', new THREE.Float32BufferAttribute(lie, 3));
+        add(g, grass);
       }
     }
   }
   // Rock faces where the road breaks off.
   for (const [s, way] of [[lip, 1], [def.canyon.land, -1]] as const) {
-    const p = main.at(s), w = p.hw + 11;
+    const p = main.at(s), w = p.hw + 1.3;
     const line = [-1, -0.66, -0.33, 0, 0.33, 0.66, 1].map((k) => k * w * way);
-    add(strip([0, -3, -9, -18, -30].map((drop, i) => across(track, s + (i ? 0.2 * way : 0) - i * way * 0.5, line, drop - (i ? 0 : 0.03), 10).map((q) => (i ? { ...q, y: p.y + drop } : q)))), cliff);
+    add(strip([0, -3, -9, -18].map((drop, i) => across(track, s + (i ? 0.2 * way : 0) - i * way * 0.5, line, drop - (i ? 0 : 0.03), 10).map((q) => (i ? { ...q, y: p.y + drop } : q)))), cliff);
   }
-
-  const sand = ground({ color: '#F6C878' }, 'sand', 1);
-  const cutRows: P[][] = [];
-  let hint = -1;
-  for (let s = 8; s <= track.cut.length - 8; s += 1.5) {
-    const p = track.cut.at(s);
-    const spot = track.locate(p.x, p.z, hint);
-    hint = spot.hint;
-    if (spot.surface === 'road') continue;
-    const w = p.hw + p.gl;
-    cutRows.push([-w - 2.6, -w, -w * 0.5, 0, w * 0.5, w, w + 2.6].map((l, i) => {
-      const x = p.x + p.rx * l, z = p.z + p.rz * l;
-      const y = (i === 0 || i === 6 ? p.y - 1.8 : track.locate(x, z, hint).y) + 0.05;
-      return { x, y, z, u: i / 6, v: s / 8 };
-    }));
-  }
-  add(strip(cutRows), sand);
 
   // Boost pads scroll forward. Ramps get chunky arrows.
   const padTex = canvasTexture(256, 256, (c) => {
@@ -234,6 +229,26 @@ function roadMeshes(track: Track, group: THREE.Group) {
     parts.push(m);
   }
 
+  // Jumps out in the fields.
+  for (const k of def.land.kickers) {
+    const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+    const at = (f: number, l: number, dy: number, v: number): P => {
+      const x = k.x + fx * f + fz * l, z = k.z + fz * f - fx * l;
+      return { x, y: track.land.height(x, z) + dy, z, u: 0.5 - l / k.hw / 2, v };
+    };
+    const rows: P[][] = [], n = 8, e = k.hw - 0.02;
+    for (let i = 0; i <= n; i++) {
+      const f = 0.02 + (i / n) * (k.len - 0.04);
+      const top = [e, e / 2, 0, -e / 2, -e].map((l) => at(f, l, 0.06, f / 5.5));
+      const down = k.h * Math.pow(f / k.len, 1.25) + 0.8;
+      rows.push([{ ...at(f, e, 0.06 - down, f / 5.5) }, ...top, { ...at(f, -e, 0.06 - down, f / 5.5) }]);
+    }
+    rows.push(rows[n].map((q, i) => (i > 0 && i < 6 ? { ...q, y: q.y - k.h - 0.8 } : q)));
+    const m = new THREE.Mesh(strip(rows), ramp);
+    m.castShadow = true;
+    parts.push(m);
+  }
+
   const check = canvasTexture(256, 64, (c) => {
     for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { c.fillStyle = (i + j) % 2 ? C.ink : C.cream; c.fillRect(i * 16, j * 16, 16, 16); }
   });
@@ -243,7 +258,7 @@ function roadMeshes(track: Track, group: THREE.Group) {
   return padTex;
 }
 
-function bridges(track: Track, group: THREE.Group, land: Land) {
+function bridges(track: Track, group: THREE.Group) {
   const { main, def } = track;
   const rail = toon();
   const post = new Sculpt().use('bark').lathe(C.nut, [[0.32, -1.4], [0.27, 0.4], [0.3, 1.5], [0.02, 1.55]], {}, 10).use('paint').ball(C.coral, 0.34, [0, 1.75, 0], 1, 10).build();
@@ -274,9 +289,9 @@ function bridges(track: Track, group: THREE.Group, land: Land) {
     for (let s = b.from + 8; s < b.to; s += 26) {
       const p = main.at(s);
       for (const side of [-1, 1]) {
-        const x = p.x + p.rx * 9 * side, z = p.z + p.rz * 9 * side;
+        const x = p.x + p.rx * 11 * side, z = p.z + p.rz * 11 * side;
         const blocked = main.samples.some((q, i) => !track.onBridge(i * main.step) && Math.hypot(q.x - x, q.z - z) < q.hw + 3.5);
-        const foot = land(x, z).y - 2;
+        const foot = track.land.height(x, z) - 2;
         if (blocked || p.y - foot < 3) continue;
         const h = p.y - 1 - foot;
         legs.add(new THREE.CylinderGeometry(1.5, 1.15, h, 14, Math.ceil(h / 0.7)), (lx, ly, lz) => (Math.sin(Math.atan2(lz, lx) * 2 + ly * 1.1) > 0 ? C.cream : C.tangerine), { p: [x, foot + h / 2, z] });
@@ -345,176 +360,94 @@ function tunnel(track: Track, group: THREE.Group) {
   group.add(new THREE.Mesh(glow.build(), toon({ vertexColors: true, emissive: '#FFE9A8', emissiveIntensity: 0.55 })));
 }
 
-/** Water in the canyon, tumbling off the edge of the island. */
-function river(track: Track, group: THREE.Group) {
-  const c = track.def.canyon;
-  const mid = (c.s + c.len + c.land) / 2, p = track.main.at(mid);
-  const out = -Math.sign((CENTRE.x - p.x) * p.rx + (CENTRE.z - p.z) * p.rz);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: uniforms.uTime },
-    side: THREE.DoubleSide,
-    vertexShader: 'varying vec2 q; void main(){ q = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec2 q; uniform float uTime;
-      float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
-      float cell(vec2 p){ vec2 i = floor(p), f = fract(p); float d = 1.0; for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++){ vec2 o = vec2(x,y); float r = h(i+o); vec2 c = o + 0.5 + 0.4*sin(uTime*1.3 + 6.28*vec2(r, h(i+o+7.0))) - f; d = min(d, dot(c,c)); } return sqrt(d); }
-      void main(){ float a = cell(q + vec2(0.0, -uTime * 0.9)), b = cell(q * 0.45 + vec2(3.0, -uTime * 0.5));
-        vec3 col = mix(vec3(0.06,0.42,0.55), vec3(0.16,0.66,0.70), smoothstep(0.2, 0.7, b));
-        col = mix(col, vec3(0.93,0.98,0.95), smoothstep(0.62, 0.68, a) * 0.85);
-        gl_FragColor = vec4(col, 1.0);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const y = p.y - 19, rows: P[][] = [];
-  const half = (c.land - c.s - c.len) / 2 + 4;
-  // Along the canyon, then over the edge in a curve.
-  const course: [number, number][] = [[-62, 0], [-30, 0], [0, 0], [30, 0], [44, 0], [48, -1], [50.5, -4], [52, -12], [53, -30], [53.5, -52]];
+/** Lakes, the river at the bottom of the canyon, and the fall where it leaves the island. */
+function water(track: Track, group: THREE.Group) {
+  for (const l of track.def.land.lakes) {
+    const g = new THREE.CircleGeometry(1, 64);
+    const P = g.attributes.position, uv: number[] = [];
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i) * l.rx * 1.2, z = P.getY(i) * l.rz * 1.2;
+      P.setXYZ(i, x, 0, -z);
+      uv.push(x / 7, z / 7);
+    }
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const m = new THREE.Mesh(g, waterMaterial(0.12));
+    m.position.set(l.x, l.level, l.z);
+    group.add(m);
+  }
+
+  const c = track.land.chasm, { land } = track;
+  const point = (l: number, f: number, y: number) => ({ x: c.x + c.rx * l + c.tx * f, y, z: c.z + c.rz * l + c.tz * f });
+  const bed = (l: number) => { const p = point(l, 0, 0); return land.read(land.h, p.x, p.z); };
+  let end = 0;
+  while (end < c.east && bed(end) > CLOUD_SEA) end += 5;
+  const rows: P[][] = [];
   let v = 0;
-  course.forEach(([l, dy], i) => {
-    if (i) v += Math.hypot(l - course[i - 1][0], dy - course[i - 1][1]) / 5;
-    rows.push([-1, 0, 1].map((k) => ({
-      x: p.x + p.rx * l * out + p.tx * half * k, y: y + dy, z: p.z + p.rz * l * out + p.tz * half * k, u: k * half / 5, v,
-    })));
-  });
-  group.add(new THREE.Mesh(strip(rows), mat));
+  const row = (l: number, y: number, half: number, run: number) => {
+    v += run / 6;
+    rows.push([-1, -0.5, 0, 0.5, 1].map((k) => ({ ...point(l, half * k, y), u: (half * k) / 6, v })));
+  };
+  for (let l = -c.west * 0.9; l < end - 14; l += 12) row(l, bed(Math.min(l, end - 30)) + 1.6, 40, 12);
+  const top = bed(end - 30) + 1.6;
+  [[-4, -0.6], [6, -3], [14, -10], [20, -26], [24, -60], [26, -130]].forEach(([l, dy]) => row(end + l, top + dy, 40, 12 + Math.abs(dy) * 0.4));
+  group.add(new THREE.Mesh(strip(rows), waterMaterial(0.8)));
 }
 
-/** Bouncy mushrooms sunk into the road. */
+/** Bouncy mushrooms sunk into the road and out in the fields. */
 function trampolines(track: Track, group: THREE.Group) {
   const cap = new Sculpt().use('cap').lathe(C.lemon, [[BOING_RADIUS, 0], [BOING_RADIUS + 0.1, 0.2], [2.1, 0.66], [1.1, 0.92], [0.02, 1.0]], {}, 30);
   cap.ring(C.coral, BOING_RADIUS, 0.24, [0, 0.14, 0], [Math.PI / 2, 0, 0], 1, 34);
   for (let i = 0; i < 7; i++) cap.ball(C.coral, i ? 0.4 : 0.6, i ? [Math.cos(i * 1.047) * 1.6, 0.8, Math.sin(i * 1.047) * 1.6] : [0, 1, 0], [1, 0.3, 1], 12);
   const geo = cap.build(), mat = toon();
-  return track.def.boings.map((b) => {
-    const p = track.place(b.s, b.l);
+  return track.boings.map((p) => {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(p.x, p.y, p.z);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
-    return { mesh, q: 0, v: 0 };
+    return { mesh, q: 0, v: 0, size: 1 };
   });
 }
 
 // ---- Land ----
 
-interface Ground { y: number; gap: number }
-type Land = (x: number, z: number) => Ground;
-
-function insideTest(track: Track) {
-  const P = track.main.samples.filter((_, i) => i % 3 === 0);
-  return (x: number, z: number) => {
-    let wind = 0;
-    for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
-      const a = P[j], b = P[i];
-      if (a.z > z === b.z > z) continue;
-      if (x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) wind += b.z > a.z ? 1 : -1;
-    }
-    return wind !== 0;
+/** Draws the island from the same grid the karts drive on, in tiles so the parts out of sight are skipped. */
+function terrain(track: Track, group: THREE.Group, mat: THREE.Material) {
+  const { land } = track, { nx, nz, h, cell } = land, w = nx + 1;
+  const normal = (i: number, j: number): V3 => {
+    const x = (h[j * w + Math.min(nx, i + 1)] - h[j * w + Math.max(0, i - 1)]) / (2 * cell);
+    const z = (h[Math.min(nz, j + 1) * w + i] - h[Math.max(0, j - 1) * w + i]) / (2 * cell);
+    const l = Math.hypot(x, 1, z);
+    return [-x / l, 1 / l, -z / l];
   };
-}
-
-function groundAt(track: Track, inside: (x: number, z: number) => boolean): Land {
-  const pts: { x: number; y: number; z: number; r: number; deck: boolean }[] = [];
-  track.main.samples.forEach((m, i) => {
-    if (i % 2) return;
-    const s = i * track.main.step;
-    const deck = track.onBridge(s);
-    pts.push({ x: m.x, y: m.y, z: m.z, r: m.hw + (deck ? 2 : 6 + Math.min(m.gl, m.gr) * 0.25), deck });
-  });
-  track.cut.samples.forEach((m) => pts.push({ x: m.x, y: m.y, z: m.z, r: m.hw + 1.2, deck: false }));
-  const c = track.def.canyon, lip = c.s + c.len;
-  const mid = track.main.at((lip + c.land) / 2);
-  return (x, z) => {
-    let gap = 1e9, solid = 1e9, sum = 0, w = 0;
-    for (const p of pts) {
-      const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-      const d = Math.sqrt(d2) - p.r;
-      if (d < gap) gap = d;
-      if (p.deck) continue;
-      if (d < solid) solid = d;
-      const k = 1 / (d2 + 1) ** 2.5;
-      sum += p.y * k;
-      w += k;
-    }
-    const base = sum / w;
-    const roll = Math.sin(x * 0.031 + 1.3) * Math.cos(z * 0.036) + 0.6 * Math.sin((x + z) * 0.021);
-    let y: number;
-    if (inside(x, z)) {
-      y = base - 1.2 + smooth(3, 38, solid) * (6 + 8 * (roll + 0.9)) * smooth(0, 14, gap + 4);
-    } else {
-      const hills = smooth(3, 20, solid) * (1 - smooth(24, 46, solid));
-      const drop = smooth(28, 66, solid + roll * 7);
-      y = base - 1.2 + hills * (4 + 4 * roll) * smooth(0, 14, gap + 4) - drop * drop * 80;
-    }
-    // Carve the canyon straight across the road.
-    const f = (x - mid.x) * mid.tx + (z - mid.z) * mid.tz, l = Math.abs((x - mid.x) * mid.rx + (z - mid.z) * mid.rz);
-    const half = (c.land - lip) / 2;
-    const carve = (1 - smooth(half - 9, half - 1, Math.abs(f) + Math.sin(l * 0.2) * 1.5)) * (1 - smooth(62, 88, l));
-    if (carve > 0) y = lerp(y, Math.min(y, mid.y - 27), carve);
-    return { y, gap };
+  const above = (x: number, z: number, y: number) => {
+    let best = 99;
+    for (const l of track.def.land.lakes) if (Math.hypot((x - l.x) / l.rx, (z - l.z) / l.rz) < 1.35) best = Math.min(best, y - l.level);
+    return best;
   };
-}
-
-function terrain(track: Track, group: THREE.Group): Land {
-  const raw = groundAt(track, insideTest(track));
-  const xs = track.main.samples.map((s) => s.x), zs = track.main.samples.map((s) => s.z);
-  const x0 = Math.min(...xs) - 100, x1 = Math.max(...xs) + 100, z0 = Math.min(...zs) - 100, z1 = Math.max(...zs) + 100;
-  const cell = 4;
-  const nx = Math.ceil((x1 - x0) / cell), nz = Math.ceil((z1 - z0) / cell);
-  const pos: number[] = [], hill: number[] = [], gaps: number[] = [];
-  for (let j = 0; j <= nz; j++) {
-    for (let i = 0; i <= nx; i++) {
-      const x = x0 + i * cell, z = z0 + j * cell;
-      const g = raw(x, z);
-      pos.push(x, Math.max(g.y, CLOUD_SEA - 14), z);
-      gaps.push(g.gap);
-      hill.push(smooth(5, 16, g.gap));
+  const tile = 40;
+  for (let tj = 0; tj < nz; tj += tile) for (let ti = 0; ti < nx; ti += tile) {
+    const ei = Math.min(nx, ti + tile), ej = Math.min(nz, tj + tile), row = ei - ti + 1;
+    const pos: number[] = [], nor: number[] = [], lie: number[] = [], idx: number[] = [];
+    for (let j = tj; j <= ej; j++) for (let i = ti; i <= ei; i++) {
+      const c = j * w + i, x = land.x0 + i * cell, z = land.z0 + j * cell;
+      pos.push(x, h[c], z);
+      nor.push(...normal(i, j));
+      lie.push(smooth(18, 110, land.gap[c]), land.trail[c], above(x, z, h[c]));
+      if (i === ei || j === ej) continue;
+      if (Math.max(h[c], h[c + 1], h[c + w], h[c + w + 1]) < CLOUD_SEA - 12) continue;
+      const a = (j - tj) * row + i - ti;
+      idx.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
     }
+    if (!idx.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('lie', new THREE.Float32BufferAttribute(lie, 3));
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = true;
+    group.add(m);
   }
-  // Tiles of land, so the parts behind the camera are skipped.
-  const mat = landMaterial();
-  const tile = 32;
-  const normals = new THREE.BufferGeometry();
-  normals.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  const all: number[] = [];
-  const quad = (i: number, j: number) => {
-    const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
-    return Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1], pos[d * 3 + 1]) < CLOUD_SEA - 8 ? [] : [a, c, b, b, c, d];
-  };
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) all.push(...quad(i, j));
-  normals.setIndex(all);
-  normals.computeVertexNormals();
-  const N = normals.attributes.normal;
-  for (let tj = 0; tj < nz; tj += tile) {
-    for (let ti = 0; ti < nx; ti += tile) {
-      const map = new Map<number, number>(), p: number[] = [], n: number[] = [], h: number[] = [], idx: number[] = [];
-      for (let j = tj; j < Math.min(nz, tj + tile); j++) for (let i = ti; i < Math.min(nx, ti + tile); i++) for (const v of quad(i, j)) {
-        let at = map.get(v);
-        if (at === undefined) {
-          at = map.size;
-          map.set(v, at);
-          p.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
-          n.push(N.getX(v), N.getY(v), N.getZ(v));
-          h.push(hill[v]);
-        }
-        idx.push(at);
-      }
-      if (!idx.length) continue;
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
-      g.setAttribute('hill', new THREE.Float32BufferAttribute(h, 1));
-      g.setIndex(idx);
-      const m = new THREE.Mesh(g, mat);
-      m.receiveShadow = true;
-      group.add(m);
-    }
-  }
-  return (x, z) => {
-    const fx = clamp((x - x0) / cell, 0, nx - 0.001), fz = clamp((z - z0) / cell, 0, nz - 0.001);
-    const i = Math.floor(fx), j = Math.floor(fz), a = j * (nx + 1) + i, b = a + nx + 1;
-    const mix = (f: (k: number) => number) => lerp(lerp(f(a), f(a + 1), fx - i), lerp(f(b), f(b + 1), fx - i), fz - j);
-    return { y: mix((k) => pos[k * 3 + 1]), gap: mix((k) => gaps[k]) };
-  };
 }
 
 // ---- Props ----
@@ -523,7 +456,7 @@ interface Spot { x: number; y: number; z: number; s: number; r: number; lean?: n
 
 /** Instanced copies, grouped by area. Areas further than `reach` are not drawn. Use -1 for far-off things in big groups. */
 function scatter(group: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, spots: Spot[], reach = 0, shadow = true) {
-  const size = reach < 0 ? 420 : reach && reach < 150 ? 60 : 120;
+  const size = reach < 0 ? 700 : reach && reach < 200 ? 90 : 160;
   const cells = new Map<string, Spot[]>();
   for (const s of spots) {
     const k = `${Math.floor(s.x / size)},${Math.floor(s.z / size)}`;
@@ -549,222 +482,102 @@ function scatter(group: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Mater
   }
 }
 
-function scenery(track: Track, group: THREE.Group, rng: Rng, land: Land) {
-  const fine = new THREE.IcosahedronGeometry(1, 2), rough = new THREE.IcosahedronGeometry(1, 1);
-  const smoothBlob = (s: Sculpt, col: string, p: V3, sc: V3, geo: THREE.BufferGeometry = fine) => s.add(geo, col, { p, s: sc });
-  const { def, main } = track;
-  const L = track.length;
-  const noProps = (s: number, room: number) => track.onBridge(s) || (s > def.tunnel.from - room && s < def.tunnel.to + room) || (s > def.canyon.s - 4 && s < def.canyon.land + 4);
-
-  // Hedge of puffballs that doubles as the bouncy edge of the track.
-  const puff = (a: string, b: string) => {
-    const s = new Sculpt().use('leaf');
-    smoothBlob(s, a, [0, 0.55, 0], [1.2, 1.05, 1.2], rough);
-    smoothBlob(s, b, [0.6, 1.05, 0.15], [0.58, 0.52, 0.58], rough);
-    return s.build();
+/** Trees, giant mushrooms, villages and landmarks. The same list the karts bump into. */
+function plants(track: Track, group: THREE.Group) {
+  const pick = (kind: SolidKind, tint = -1): Spot[] => track.land.solids
+    .filter((s: Solid) => s.kind === kind && (tint < 0 || s.tint === tint))
+    .map((s) => ({ x: s.x, y: s.y - 0.15 * s.size, z: s.z, s: s.size, r: s.turn, lean: kind === 'house' ? 0.05 : Math.sin(s.turn * 3) * 0.07 }));
+  /** Full detail nearby, a simple stand-in further off. */
+  const both = (spots: Spot[], close: THREE.BufferGeometry, simple: THREE.BufferGeometry, sway: number, bounce: number, near = NEAR) => {
+    scatter(group, close, wobbly(sway, bounce, [0, near]), spots, near);
+    scatter(group, simple, wobbly(0, 0, [near, 1e6]), spots, -1, false);
   };
-  const hedge: Spot[][] = [[], [], []];
+  both(pick('spiral'), shape.spiralTree(C.green, C.greenLight), shape.farSpiral(C.green, C.greenLight), 0.004, 0.05);
+  both(pick('teal'), shape.spiralTree(C.teal, '#7FE3D8'), shape.farSpiral(C.teal, '#7FE3D8'), 0.004, 0.05);
+  both(pick('pink'), shape.puffTree('#FF9FB0', '#FFC2CB'), shape.farPuff('#FF9FB0', '#FFC2CB'), 0.004, 0.06);
+  both(pick('gold'), shape.puffTree(C.lemon, '#FFE98A'), shape.farPuff(C.lemon, '#FFE98A'), 0.004, 0.06);
+  ([[C.coral, C.cream], [C.lemon, C.coral], [C.lilac, C.cream]] as const).forEach(([a, b], i) => both(pick('cap', i), shape.mushroom(a, b), shape.farMushroom(a), 0.001, 0.05));
+  ([[C.cream, C.coral, C.teal], [C.cream, C.lilac, C.coral], [C.lemon, C.tangerine, C.lilacDark]] as const).forEach(([a, b, c], i) => both(pick('house', i), shape.tower(a, b, c), shape.farTower(a, b, c), 0.0004, 0, 260));
+  scatter(group, shape.boulder(), toon(), pick('rock'), 500);
+  scatter(group, shape.hay(), wobbly(0, 0.05), pick('hay'), 400);
+
+  const one = (geo: THREE.BufferGeometry, s: Spot, size: number) => {
+    const m = new THREE.Mesh(geo, toon());
+    m.position.set(s.x, s.y, s.z);
+    m.rotation.y = s.r;
+    m.scale.setScalar(size);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+    return m;
+  };
+  for (const s of pick('beacon')) one(shape.beacon(), { ...s, y: s.y + 3 }, 1);
+  const body = shape.mill(), blades = shape.sails(), paint = toon();
+  return pick('mill').map((s) => {
+    const m = one(body, s, 1.35), sail = new THREE.Mesh(blades, paint);
+    sail.position.set(0, 15, 3.9);
+    sail.castShadow = true;
+    m.add(sail);
+    return sail;
+  });
+}
+
+/** Hedges, arrow boards on sharp bends, and the crowd. */
+function roadside(track: Track, group: THREE.Group, rng: Rng) {
+  const { def, main } = track, L = track.length;
+  const hedge: Spot[][] = [[], []];
   let n = 0;
-  const wallRow = (path: typeof main, from: number, to: number, isCut: boolean) => {
-    for (const side of [-1, 1]) {
-      let s = from;
-      while (s < to) {
-        const p = path.at(s);
-        const w = p.hw + (side > 0 ? p.gr : p.gl) + 1.3;
-        // Tighter spacing on the outside of a bend keeps the row even.
-        s += 2.5 / Math.max(0.35, 1 - p.k * side * w);
-        if (!isCut && noProps(s, 0)) continue;
-        const x = p.x + p.rx * w * side, z = p.z + p.rz * w * side;
-        const hintAt = isCut ? -1 : Math.round(mod(s, L) / main.step);
-        if (track.locate(x, z, hintAt).out < 0.75) continue;
-        const spot = { x, y: p.y - 0.2, z, s: rng.range(0.85, 1.3), r: rng.range(0, 6.28) };
-        hedge[n++ % 9 === 0 ? 2 : n % 2].push(spot);
-      }
-    }
-  };
-  wallRow(main, 0, L, false);
-  wallRow(track.cut, 8, track.cut.length - 8, true);
-  scatter(group, puff(C.greenDark, C.green), wobbly(0.03, 0.22), hedge[0], 260);
-  scatter(group, puff(C.green, C.greenLight), wobbly(0.03, 0.22), hedge[1], 260);
-
-  const mushroom = (cap: string, rim: string) => {
-    const s = new Sculpt().use('cap');
-    s.lathe(C.cream, [[0.42, 0], [0.3, 0.3], [0.24, 0.8], [0.28, 1.25], [0.02, 1.3]], { r: [0, 0, 0.06] }, 12);
-    s.lathe(cap, [[0.02, 2.1], [0.5, 2.02], [0.95, 1.72], [1.2, 1.28], [1.16, 1.12], [0.9, 1.1], [0.02, 1.2]], { p: [-0.08, 0, 0], r: [0.05, 0, 0.1] }, 18);
-    for (let i = 0; i < 6; i++) {
-      const a = i * 1.05, r = i % 2 ? 0.85 : 0.5;
-      s.ball(rim, i % 2 ? 0.17 : 0.2, [-0.12 + Math.cos(a) * r, i % 2 ? 1.78 : 2.0, Math.sin(a) * r], [1, 0.6, 1], 8);
-    }
-    return s.build();
-  };
-  const spiralTree = (a: string, b: string) => {
-    const s = new Sculpt().use('bark');
-    s.tube(C.nut, [[0, 0, 0], [0.15, 0.9, 0], [-0.05, 1.8, 0.05], [0, 2.6, 0]], 0.24, 10, 8);
-    s.use('leaf');
-    const turns = 5.2, H = 5.2;
-    let prev: [number, number, number][] = [];
-    for (let i = 0; i <= 78; i++) {
-      const t = i / 78, a2 = t * turns * 6.283, r = 1.75 * Math.pow(1 - t, 0.85);
-      prev.push([Math.cos(a2) * r * 0.62 + Math.sin(t * 5) * 0.3, 1.9 + t * H, Math.sin(a2) * r * 0.62]);
-    }
-    for (let k = 0; k < 6; k++) {
-      const seg = prev.slice(k * 13, k * 13 + 14);
-      s.tube(k % 2 ? a : b, seg, 0.72 - k * 0.1, 13, 6);
-    }
-    s.ball(C.lemon, 0.34, [prev[78][0], prev[78][1] + 0.1, 0], 1, 10);
-    return s.build();
-  };
-  const puffTree = (a: string, b: string) => {
-    const s = new Sculpt().use('bark');
-    s.tube(C.nut, [[0, 0, 0], [-0.25, 1.3, 0], [0.2, 2.5, 0]], 0.2, 8, 8);
-    s.use('leaf');
-    smoothBlob(s, a, [0.2, 3.5, 0], [1.6, 1.4, 1.6]);
-    smoothBlob(s, b, [-0.8, 2.9, 0.4], [0.85, 0.75, 0.85]);
-    smoothBlob(s, b, [1.1, 4.3, -0.2], [0.75, 0.7, 0.75]);
-    return s.build();
-  };
-  const tower = (a: string, b: string, roof: string) => {
-    const s = new Sculpt().use('brick');
-    const rings: [number, number][] = [];
-    for (let i = 0; i <= 14; i++) rings.push([2.0 + Math.sin(i * 1.4) * 0.12 + (i / 14) * 0.95, i * 0.95]);
-    for (let i = 0; i < 14; i++) s.lathe(i % 2 ? a : b, [rings[i], rings[i + 1]], {}, 20);
-    s.lathe(C.cream, [[2.9, 13.2], [3.35, 13.3], [3.4, 13.8], [2.9, 13.9]], {}, 20);
-    s.use('feather').lathe(roof, [[0.02, 19.6], [0.25, 19.1], [0.9, 16.8], [2.2, 14.8], [3.7, 13.7], [3.5, 13.5], [0.02, 13.6]], {}, 20);
-    s.use('paint').ball(C.lemon, 0.5, [0, 19.8, 0]);
-    for (const [y, t] of [[4, 0.2], [8, 1.1], [11, -0.5], [6.4, 3.0], [10, 3.7]] as const) {
-      const r = 2.15 + (y / 14) * 0.9;
-      s.ring(C.cream, 0.62, 0.16, [Math.sin(t) * r, y, Math.cos(t) * r], [0, t, 0]);
-      s.ball(C.ink, 0.58, [Math.sin(t) * r * 0.97, y, Math.cos(t) * r * 0.97], [1, 1, 0.3], 14, [0, t, 0]);
-    }
-    s.use('plank').lathe(C.nut, [[0.95, 0], [0.95, 1.6], [0.5, 2.4], [0.02, 2.6]], { p: [0, 0, 1.35] }, 14);
-    return s.build();
-  };
-  const beanstalk = () => {
-    const s = new Sculpt().use('bark');
-    const P: [number, number, number][] = [];
-    for (let i = 0; i <= 26; i++) { const t = i / 26; P.push([Math.cos(t * 11) * 2.2 * (1 - t * 0.4), t * 48 - 2, Math.sin(t * 11) * 2.2 * (1 - t * 0.4)]); }
-    s.tube(C.green, P, 0.95, 110, 10);
-    s.tube(C.greenDark, P.map(([x, y, z]) => [-x * 0.8, y, -z * 0.8]), 0.6, 110, 8);
-    s.use('leaf');
-    for (let i = 2; i < 25; i += 2) {
-      const [x, y, z] = P[i], a = i * 2.1;
-      s.ball(i % 4 ? C.greenLight : C.green, 1.9, [x + Math.cos(a) * 2, y, z + Math.sin(a) * 2], [1, 0.18, 0.62], 12, [0, -a, 0.35]);
-    }
-    return s.build();
-  };
-  const flower = (c: string) => {
-    const s = new Sculpt();
-    s.pill(C.greenDark, 0.05, 0.6, [0, 0.3, 0], [0, 0, 0.08], 5);
-    for (let i = 0; i < 5; i++) s.ball(c, 0.17, [Math.cos(i * 1.257) * 0.2, 0.72, Math.sin(i * 1.257) * 0.2], [1, 0.55, 1], 6);
-    s.ball(C.lemon, 0.13, [0, 0.78, 0], 1, 6);
-    return s.build();
-  };
-  const critter = (c: string, d: string) => {
-    const s = new Sculpt().use('fur');
-    s.ball(c, 0.5, [0, 0.55, 0], [1, 1.1, 0.95], 12);
-    for (const k of [-1, 1]) {
-      s.ball(d, 0.14, [k * 0.28, 1.1, 0], 1, 8);
-      s.ball(C.cream, 0.14, [k * 0.17, 0.75, 0.42], [1, 1.1, 0.5], 8);
-      s.ball(C.ink, 0.07, [k * 0.17, 0.75, 0.5], 1, 6);
-      s.pill(d, 0.09, 0.35, [k * 0.56, 0.95, 0], [0, 0, k * -0.6], 6);
-    }
-    s.ball(C.ink, 0.13, [0, 0.47, 0.45], [1.2, 0.7, 0.4], 8);
-    return s.build();
-  };
-
-  // Place things near the road, keeping them off it.
-  const taken = new Map<string, { x: number; z: number; r: number }[]>();
-  const cellKey = (x: number, z: number) => `${Math.floor(x / 12)},${Math.floor(z / 12)}`;
-  const free = (x: number, z: number, room: number) => {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-      for (const q of taken.get(cellKey(x + i * 12, z + j * 12)) ?? []) if (Math.hypot(q.x - x, q.z - z) < q.r + room) return false;
-    }
-    return true;
-  };
-  const take = (x: number, z: number, r: number) => {
-    const k = cellKey(x, z);
-    taken.set(k, [...(taken.get(k) ?? []), { x, z, r }]);
-  };
-  const near = (count: number, lo: number, hi: number, size: [number, number], room: number, sink = 0.2) => {
-    const out: Spot[] = [];
-    for (let t = 0; t < count * 14 && out.length < count; t++) {
-      const s = rng.range(0, L), side = rng.next() < 0.5 ? -1 : 1;
-      if (noProps(s, 6)) continue;
-      const p = main.at(s);
-      const d = p.hw + (side > 0 ? p.gr : p.gl) + rng.range(lo, hi);
-      const x = p.x + p.rx * d * side, z = p.z + p.rz * d * side;
-      const g = land(x, z);
-      const steep = Math.abs(land(x + 2, z).y - g.y) + Math.abs(land(x, z + 2).y - g.y);
-      if (g.gap < lo * 0.8 + 4 || g.y < p.y - 14 || steep > 2.6 || !free(x, z, room)) continue;
-      take(x, z, room);
-      out.push({ x, y: g.y - sink, z, s: rng.range(...size), r: rng.range(0, 6.28), lean: rng.range(-0.1, 0.1) });
-    }
-    return out;
-  };
-
-  const stalks: Spot[] = [];
-  for (const [x, z] of [[105, 175], [48, 40], [300, 130], [450, 150], [445, 20], [150, 20]]) {
-    const g = land(x, z);
-    if (g.gap < 8) continue;
-    stalks.push({ x, y: g.y, z, s: rng.range(1.1, 1.5), r: rng.range(0, 6) });
-    take(x, z, 10);
-  }
-  scatter(group, beanstalk(), wobbly(0.00025, 0), stalks);
-  const towers = near(22, 13, 34, [1, 1.7], 9, 1.4);
-  towers.forEach((t) => (t.lean = rng.range(0.1, 0.22)));
-  scatter(group, tower(C.cream, C.coral, C.teal), wobbly(0.0004, 0), towers.slice(0, 8));
-  scatter(group, tower(C.cream, C.lilac, C.coral), wobbly(0.0004, 0), towers.slice(8, 16));
-  scatter(group, tower(C.lemon, C.tangerine, C.lilacDark), wobbly(0.0004, 0), towers.slice(16));
-  const small = 280, mid = 420;
-  const giants = (k: number) => near(k, 9, 26, [4, 7.5], 7);
-  scatter(group, mushroom(C.coral, C.cream), wobbly(0.004, 0.22), [...near(50, 3.4, 9, [1.1, 2.2], 2.4), ...hedge[2]], small);
-  scatter(group, mushroom(C.lemon, C.coral), wobbly(0.004, 0.22), near(40, 3.4, 10, [1, 2], 2.4), small);
-  scatter(group, mushroom(C.lilac, C.cream), wobbly(0.004, 0.22), near(40, 3.4, 10, [1, 2], 2.4), small);
-  scatter(group, mushroom(C.coral, C.cream), wobbly(0.001, 0.06), giants(12));
-  scatter(group, mushroom(C.lemon, C.coral), wobbly(0.001, 0.06), giants(9));
-  scatter(group, mushroom(C.lilac, C.cream), wobbly(0.001, 0.06), giants(9));
-  scatter(group, spiralTree(C.green, C.greenLight), wobbly(0.004, 0.05), near(90, 5, 34, [1.1, 2.1], 3.6), mid);
-  scatter(group, spiralTree(C.teal, '#7FE3D8'), wobbly(0.004, 0.05), near(46, 5, 32, [1.1, 2], 3.6), mid);
-  scatter(group, puffTree('#FF9FB0', '#FFC2CB'), wobbly(0.004, 0.07), near(60, 5, 34, [1.1, 2.2], 3.2), mid);
-  scatter(group, puffTree(C.lemon, '#FFE98A'), wobbly(0.004, 0.07), near(50, 5, 34, [1.1, 2], 3.2), mid);
-  for (const c of [C.coral, C.cream, C.lilac]) scatter(group, flower(c), wobbly(0.05, 0.1), near(150, 2.6, 10, [1, 1.7], 0.3, 0.05), 110, false);
-
-  // Boulders for the canyon and the hills.
-  const boulder = new Sculpt().use('rock');
-  boulder.add(new THREE.IcosahedronGeometry(1, 1), '#C98F6C', { s: [1.3, 0.9, 1.1] }).add(new THREE.IcosahedronGeometry(1, 1), '#D9A47C', { p: [0.9, -0.2, 0.5], s: [0.7, 0.55, 0.7] });
-  scatter(group, boulder.build(), toon(), near(60, 3.4, 26, [0.7, 2.6], 1.6, 0.3), small);
-
-  // Tufts of long grass along the verge.
-  const tuft = new Sculpt().use('grass');
-  for (let i = 0; i < 6; i++) {
-    const a = i * 1.05, r = 0.16;
-    tuft.add(new THREE.ConeGeometry(0.085, 0.75 + (i % 3) * 0.2, 4), i % 2 ? '#7FD98A' : '#5CC072', { p: [Math.cos(a) * r, 0.33, Math.sin(a) * r], r: [Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4] });
-  }
-  const tufts: Spot[] = [];
-  for (let i = 0; i < 5200; i++) {
-    const s = rng.range(0, L), side = rng.next() < 0.5 ? -1 : 1;
-    if (noProps(s, 0) || (s > def.shortcut.from - 10 && s < def.shortcut.to + 10)) continue;
-    const p = main.at(s), w = side > 0 ? p.gr : p.gl;
-    const l = (p.hw + 1.9 + Math.pow(rng.next(), 0.7) * (w - 2.2)) * side;
-    if (w < 3) continue;
-    tufts.push({ x: p.x + p.rx * l, y: p.y + track.rampHeight(s, l) - 0.06, z: p.z + p.rz * l, s: rng.range(0.7, 1.35), r: rng.range(0, 6.28) });
-  }
-  scatter(group, tuft.build(), wobbly(0.12, 0), tufts, 95, false);
-
-  // A cheering crowd by the start, the ramps and the canyon.
-  const crowd: Spot[][] = [[], [], []];
-  for (const c of [2, ...def.ramps.map((r) => r.s + 14), def.canyon.s - 22, def.canyon.land + 26, 2240]) {
-    for (let i = 0; i < 34; i++) {
-      const s = c + rng.range(-18, 18), side = i % 2 ? 1 : -1;
-      const p = main.at(mod(s, L));
-      const w = p.hw + (side > 0 ? p.gr : p.gl) + rng.range(2.8, 5.4);
+  for (const h of def.hedges) for (const side of [-1, 1]) {
+    for (let s = h.from; s < h.to;) {
+      const p = main.at(s), w = p.hw + (side > 0 ? p.gr : p.gl) + 1.3;
+      s += 2.4 / Math.max(0.35, 1 - p.k * side * w);
       const x = p.x + p.rx * w * side, z = p.z + p.rz * w * side;
-      crowd[i % 3].push({ x, y: Math.max(land(x, z).y, p.y - 1), z, s: rng.range(1, 1.5), r: Math.atan2(-p.rx * side, -p.rz * side) });
+      hedge[n++ % 2].push({ x, y: track.locate(x, z, Math.round(s / main.step)).y - 0.2, z, s: rng.range(1, 1.6), r: rng.range(0, 6.28) });
     }
   }
-  scatter(group, critter(C.lemon, C.tangerine), wobbly(0, 0.45), crowd[0], 200);
-  scatter(group, critter(C.lilac, C.lilacDark), wobbly(0, 0.45), crowd[1], 200);
-  scatter(group, critter(C.coral, C.coralDark), wobbly(0, 0.45), crowd[2], 200);
+  scatter(group, shape.puff(C.greenDark, C.green), wobbly(0.03, 0.22), hedge[0], 400);
+  scatter(group, shape.puff(C.green, C.greenLight), wobbly(0.03, 0.22), hedge[1], 400);
+
+  const boards: Spot[] = [];
+  let last = -99;
+  for (let s = 0; s < L; s += 3) {
+    let k = 0;
+    for (let d = -12; d <= 12; d += 6) k += main.at(mod(s + d, L)).k / 5;
+    if (Math.abs(k) < 1 / 175 || s - last < 15 || track.walled(s) || track.isGap(s)) continue;
+    last = s;
+    // On the outside of the bend, with the arrows pointing the way it turns.
+    const p = main.at(s), side = k > 0 ? -1 : 1, w = (p.hw + 4.6) * side;
+    const x = p.x + p.rx * w, z = p.z + p.rz * w;
+    boards.push({ x, y: track.locate(x, z, Math.round(s / main.step)).y - 0.1, z, s: 1.25, r: Math.atan2(-p.tx, -p.tz) + (k > 0 ? Math.PI : 0) + side * 0.35 + (k > 0 ? Math.PI : 0) });
+    const b = boards[boards.length - 1];
+    // Its +x axis should follow the road's turn: towards the inside.
+    const want = Math.atan2(p.tx - p.rx * side * 1.2, p.tz - p.rz * side * 1.2);
+    b.r = want - Math.PI / 2;
+  }
+  scatter(group, shape.arrowBoard(), wobbly(0.02, 0.05), boards, 420);
+
+  // A cheering crowd by the start, the jumps and the bridges.
+  const crowd: Spot[][] = [[], [], []];
+  for (const c of [2, 30, ...def.ramps.map((r) => r.s + 16), 706, 1066, def.canyon.land + 40, 2666, 3566, 4500, 5060]) {
+    for (let i = 0; i < 34; i++) {
+      const s = mod(c + rng.range(-18, 18), L), side = i % 2 ? 1 : -1;
+      const p = main.at(s), w = p.hw + rng.range(7.5, 11);
+      const x = p.x + p.rx * w * side, z = p.z + p.rz * w * side;
+      crowd[i % 3].push({ x, y: track.locate(x, z, Math.round(s / main.step)).y - 0.05, z, s: rng.range(1.1, 1.8), r: Math.atan2(-p.rx * side, -p.rz * side) });
+    }
+  }
+  // Little herds out in the fields.
+  for (let i = 0; i < 46; i++) {
+    const x = rng.range(-250, 1350), z = rng.range(-560, 900), turn = rng.range(0, 6.28);
+    for (let j = 0; j < 6; j++) {
+      const a = x + rng.range(-11, 11), b = z + rng.range(-11, 11), { land } = track;
+      const y = land.read(land.h, a, b);
+      if (land.read(land.gap, a, b) < 14 || land.read(land.rim, a, b) - y > 1 || land.water(a, b, y) !== null) continue;
+      crowd[i % 3].push({ x: a, y: y - 0.05, z: b, s: rng.range(1.2, 2.3), r: turn + rng.range(-0.7, 0.7) });
+    }
+  }
+  scatter(group, shape.critter(C.lemon, C.tangerine), wobbly(0, 0.45), crowd[0], 190);
+  scatter(group, shape.critter(C.lilac, C.lilacDark), wobbly(0, 0.45), crowd[1], 190);
+  scatter(group, shape.critter(C.coral, C.coralDark), wobbly(0, 0.45), crowd[2], 190);
 }
 
 /** Start and finish arch made of balloons. */
@@ -805,9 +618,9 @@ function arch(track: Track, group: THREE.Group) {
   return all;
 }
 
-function sky(group: THREE.Group, rng: Rng, land: Land) {
+function sky(group: THREE.Group, rng: Rng, track: Track) {
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(1200, 24, 16),
+    new THREE.SphereGeometry(2500, 24, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -830,18 +643,19 @@ function sky(group: THREE.Group, rng: Rng, land: Land) {
   };
   const mat = toon({ vertexColors: true, emissive: '#CFE9F5', emissiveIntensity: 0.35, fog: false });
   const clouds: Spot[] = [];
-  for (let i = 0; i < 26; i++) {
-    const a = rng.range(0, 6.28), d = rng.range(520, 820);
-    clouds.push({ x: CENTRE.x + Math.cos(a) * d, y: rng.range(70, 230), z: CENTRE.z + Math.sin(a) * d, s: rng.range(20, 46), r: -a + Math.PI / 2 });
+  for (let i = 0; i < 40; i++) {
+    const a = rng.range(0, 6.28), d = rng.range(500, 2100);
+    clouds.push({ x: CENTRE.x + Math.cos(a) * d, y: rng.range(230, 480), z: CENTRE.z + Math.sin(a) * d, s: rng.range(36, 90), r: -a + Math.PI / 2 });
   }
   scatter(group, cloud(2), mat, clouds, -1, false);
-  // The soft sea of cloud the island floats on, kept out from under the grass.
-  const sea: Spot[] = [];
-  for (let i = 0; i < 260; i++) {
-    const a = rng.range(0, 6.28), d = rng.range(200, 760);
-    const x = CENTRE.x + Math.cos(a) * d * 1.05, z = CENTRE.z + Math.sin(a) * d, s = rng.range(22, 50);
-    if (Math.min(...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => land(x + Math.cos(k * 0.785) * s * 2, z + Math.sin(k * 0.785) * s * 2).gap), land(x, z).gap) < 52) continue;
-    sea.push({ x, y: CLOUD_SEA + rng.range(-9, -1), z, s, r: rng.range(0, 6.28) });
+  // The soft sea of cloud the island floats on, kept out from under the land.
+  const sea: Spot[] = [], { land } = track;
+  const dry = (x: number, z: number) => x > land.x0 && z > land.z0 && x < land.x0 + land.nx * land.cell && z < land.z0 + land.nz * land.cell && land.read(land.h, x, z) > CLOUD_SEA - 6;
+  for (let i = 0; i < 620; i++) {
+    const a = rng.range(0, 6.28), d = rng.range(560, 2300);
+    const x = CENTRE.x + Math.cos(a) * d, z = CENTRE.z + Math.sin(a) * d, s = rng.range(30, 56) * (1 + d / 1500);
+    if (dry(x, z) || [0, 1, 2, 3, 4, 5, 6, 7].some((k) => dry(x + Math.cos(k * 0.785) * s * 1.7, z + Math.sin(k * 0.785) * s * 1.7))) continue;
+    sea.push({ x, y: CLOUD_SEA + rng.range(-20, -8) - s * 0.2, z, s, r: rng.range(0, 6.28) });
   }
   scatter(group, cloud(1), mat, sea, -1, false);
 
@@ -856,18 +670,48 @@ function sky(group: THREE.Group, rng: Rng, land: Land) {
     isle.ball(c, 3.1, [x, 18, z], [1, 1.15, 1], 16);
   }
   const far: Spot[] = [];
-  for (const [a, d, y, s] of [[0.3, 520, 30, 4], [1.4, 500, 60, 4.6], [2.5, 520, 20, 3.6], [3.5, 560, 55, 5], [4.7, 460, 34, 3.8], [5.6, 540, 70, 4.4]] as const) {
+  for (const [a, d, y, s] of [[0.3, 1500, 60, 12], [1.2, 1650, 130, 14], [2.2, 1450, 40, 10], [3.1, 1600, 110, 15], [4.0, 1500, 70, 11], [4.9, 1650, 30, 13], [5.7, 1550, 150, 12]] as const) {
     far.push({ x: CENTRE.x + Math.cos(a) * d, y, z: CENTRE.z + Math.sin(a) * d, s, r: a });
   }
   scatter(group, isle.build(), toon({ vertexColors: true, fog: true }), far, -1, false);
+
+  // Balloon rides drifting high over the fields.
+  const ride = (c: string) => {
+    const s = new Sculpt().use('knit').ball(c, 7, [0, 16, 0], [1, 1.1, 1], 24);
+    for (let i = 0; i < 6; i++) s.ring(C.cream, 7.06, 0.3, [0, 16, 0], [0, (i * Math.PI) / 6, 0], [1, 1.1, 1], 36);
+    s.use('paint').lathe(C.ink, [[3.4, 9.2], [2, 7.2], [1.6, 7]], {}, 16);
+    for (const [x, z] of [[1.3, 1.3], [-1.3, 1.3], [1.3, -1.3], [-1.3, -1.3]]) s.tube(C.ink, [[x, 2.6, z], [x * 1.2, 7.4, z * 1.2]], 0.1, 2, 5);
+    return s.use('plank').lathe(C.nut, [[1.3, 0], [1.9, 0.4], [2.1, 2.6], [0.02, 2.5]], {}, 14).build();
+  };
+  const rides: Spot[][] = [[], [], []];
+  for (let i = 0; i < 21; i++) rides[i % 3].push({ x: rng.range(-150, 1250), y: rng.range(115, 230), z: rng.range(-480, 820), s: rng.range(1, 1.9), r: rng.range(0, 6.28) });
+  [C.coral, C.teal, C.lilac].forEach((c, i) => scatter(group, ride(c), wobbly(0.00012, 0), rides[i], -1, false));
 }
 
+/** The lap and the island behind it, drawn small. */
 export function minimapPath(track: Track) {
-  const S = track.main.samples;
+  const S = track.main.samples, { land } = track, pad = 150;
   const xs = S.map((s) => -s.x), zs = S.map((s) => -s.z);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, z0 = Math.min(...zs) - pad, z1 = Math.max(...zs) + pad;
   const k = 100 / Math.max(x1 - x0, z1 - z0);
   const ox = (100 - (x1 - x0) * k) / 2, oz = (100 - (z1 - z0) * k) / 2;
   const map = (x: number, z: number): [number, number] => [(-x - x0) * k + ox, (-z - z0) * k + oz];
-  return { map, d: 'M' + S.filter((_, i) => i % 3 === 0).map((s) => map(s.x, s.z).map((v) => v.toFixed(1)).join(' ')).join('L') + 'Z' };
+  // The island reaches a little past the frame of the lap.
+  const N = 232, over = 16;
+  const el = document.createElement('canvas');
+  el.width = el.height = N;
+  const c = el.getContext('2d')!, img = c.createImageData(N, N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const mx = (i / N) * (100 + over * 2) - over, mz = (j / N) * (100 + over * 2) - over;
+    const x = -((mx - ox) / k + x0), z = -((mz - oz) / k + z0);
+    if (x < land.x0 || z < land.z0 || x > land.x0 + land.nx * land.cell || z > land.z0 + land.nz * land.cell) continue;
+    const y = land.read(land.h, x, z);
+    if (y < CLOUD_SEA + 4) continue;
+    const wet = land.water(x, z, y) !== null, cut = land.read(land.rim, x, z) - y > 14;
+    const lit = clamp(1 + (land.read(land.h, x + 10, z + 10) - y) * 0.03, 0.8, 1.15);
+    const [r, g, b] = wet || cut ? [70, 190, 205] : land.read(land.trail, x, z) < 1 ? [246, 205, 130] : [120 * lit, 208 * lit, 128 * lit];
+    img.data.set([r, g, b, 235], (j * N + i) * 4);
+  }
+  c.putImageData(img, 0, 0);
+  return { map, over, land: el.toDataURL(), d: 'M' + S.filter((_, i) => i % 4 === 0).map((s) => map(s.x, s.z).map((v) => v.toFixed(1)).join(' ')).join('L') + 'Z' };
 }

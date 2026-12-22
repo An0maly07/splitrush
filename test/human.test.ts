@@ -14,7 +14,7 @@ function drive(difficulty: 'easy' | 'normal' | 'hard', drifts: boolean, seed: nu
   const where: string[] = [];
   let steer = 0, hold = 0, walls = 0;
   const seen: number[] = [];
-  while (!me.finished && race.time < 300) {
+  while (!me.finished && race.time < 330) {
     const p = track.place(me.spot.s + 9 + me.speed * 0.45, track.line[track.main.idx(Math.round((me.spot.s + 14) / track.main.step))] * 0.6);
     seen.push(-angDiff(Math.atan2(p.x - me.x, p.z - me.z), me.dir));
     // Sees the road a sixth of a second late, but can tell which way things are drifting.
@@ -23,8 +23,8 @@ function drive(difficulty: 'easy' | 'normal' | 'hard', drifts: boolean, seed: nu
     let want = Math.abs(err) > 0.07 ? Math.sign(err) : 0;
     let bend = 0;
     for (let d = 6; d < 40; d += 4) bend += track.main.at(mod(me.spot.s + d, track.length)).k / 9;
-    if (drifts && hold <= 0 && Math.abs(bend) > 1 / 75 && Math.sign(bend) === Math.sign(err) && Math.abs(err) > 0.12) hold = 1;
-    if (hold > 0 && (Math.abs(bend) < 1 / 130 || (me.drift !== 0 && (err * me.drift < -0.22 || me.tier === 3)))) hold = 0;
+    if (drifts && hold <= 0 && Math.abs(bend) > 1 / 110 && Math.sign(bend) === Math.sign(err) && Math.abs(err) > 0.12) hold = 1;
+    if (hold > 0 && (Math.abs(bend) < 1 / 200 || (me.drift !== 0 && (err * me.drift < -0.22 || me.tier === 3)))) hold = 0;
     if (Math.abs(then) > 1.6) { hold = 0; want = 1; }
     if (hold > 0 && me.drift === 0) want = Math.sign(bend);
     steer = lerp(steer, want, 1 - Math.exp(-(want === 0 ? 20 : 11) * DT));
@@ -56,7 +56,7 @@ function solo(drifts: boolean) {
   Object.assign(bot, { driftSkill: drifts ? 1 : 0.51 });
   const me = race.karts[0];
   let boosts = 0;
-  while (!me.finished && race.time < 300) {
+  while (!me.finished && race.time < 330) {
     const input = bot.drive(DT, me, race);
     if (!drifts && me.grounded) input.drift = false;
     race.step(new Map([[0, input]]));

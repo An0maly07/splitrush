@@ -1,6 +1,6 @@
 # Split Rush
 
-An original kart racer that runs in the browser. Pick a driver and race three laps of Spring Hollow against seven bots.
+An original kart racer that runs in the browser. Pick a driver and race two laps of Spring Hollow against seven bots, or explore the whole island at your own pace. The lap is about 5.3 km, and you can leave the road anywhere: across fields, up mountains and over lakes.
 
 ## Play it on your computer
 
@@ -45,12 +45,14 @@ Every key can be changed under **Controls** in the menu. The same screen has two
 | `src/audio/` | Sound effects, engine and music, all made in code. |
 | `src/ui/` | Menus, race display, icons, controls and the rhyming caller. |
 | `src/textures/` | Painted surfaces for the road, land, props and characters, made by `tools/textures.py`. |
-| `test/` | Checks that bots finish, items work and drifting pays off. |
+| `test/` | Checks that bots finish, items work, drifting pays off and nobody can skip half a lap. |
 
 Good places to tweak:
 
-- **How driving feels, and how bouncy and floaty it is:** `TUNE` at the top of `src/sim/kart.ts`
+- **How driving feels, on the road and off it:** `TUNE` at the top of `src/sim/kart.ts`
 - **Track shape, ramps, bridges, bounce pads, boost pads, coins and item boxes:** `SPRING_HOLLOW` at the bottom of `src/sim/track.ts`
+- **Mountains, lakes, sandy tracks, villages, windmills and jumps out in the fields:** the `land` part of the same block. `src/sim/land.ts` turns it into the ground karts drive on
+- **How much of a lap a cut across the fields may save:** `MAX_CUT` in `src/sim/track.ts`
 - **Bot speed:** `SKILL` at the top of `src/sim/bots.ts`
 - **Item odds:** `FRONT` and `BACK` in `src/sim/items.ts`
 

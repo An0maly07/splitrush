@@ -7,7 +7,7 @@ import type { Track } from '../sim/track';
  * the road. It only touches the controls, so the race rules stay the same.
  */
 export function stayOnRoad(k: Kart, track: Track, steer: number) {
-  if (!k.grounded || k.speed < 10 || k.spot.surface === 'cut' || k.spin > 0) return steer;
+  if (!k.grounded || k.speed < 10 || k.spot.off > 4 || k.spin > 0) return steer;
   const ahead = track.main.at(mod(k.spot.s + k.speed * 0.45, track.length));
   const x = k.x + Math.sin(k.dir) * k.speed * 0.45, z = k.z + Math.cos(k.dir) * k.speed * 0.45;
   const l = (x - ahead.x) * ahead.rx + (z - ahead.z) * ahead.rz;

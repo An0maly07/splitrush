@@ -51,6 +51,9 @@ class Game {
   private acc = 0;
   private callerT = 0;
   private wrongT = 0;
+  private strayT = 0;
+  /** Driving around freely instead of racing. */
+  private roaming = false;
   private finishT = 0;
   private hudPlace = 0;
   private hudItem = '';
@@ -80,11 +83,13 @@ class Game {
     this.controls.active = s === 'race';
   }
 
-  private setRace(bots: number) {
+  private setRace(bots: number, roam = false) {
+    this.roaming = roam;
+    document.body.classList.toggle('roam', roam);
     const mine = RACERS[this.pick];
     const others = RACERS.filter((r) => r !== mine);
     this.field = [mine, ...others.slice(0, bots)];
-    this.race = new Race(this.track, { seed: Math.floor(Math.random() * 1e9), bots, difficulty: this.level });
+    this.race = new Race(this.track, { seed: Math.floor(Math.random() * 1e9), bots, difficulty: this.level, roam });
     this.view.setRacers(this.field);
     this.acc = 0;
   }
@@ -95,21 +100,24 @@ class Game {
     k.put(this.track, 28, 0);
     this.sound.startMusic(112);
     this.view.cheer(ME, 1.2);
-    const best = store.get('best');
+    const best = store.get('best.v3');
     $('best').textContent = best ? `Your best race: ${clock(+best)}` : '';
     this.show('menu');
   }
 
-  private start() {
+  private start(roam = false) {
     this.sound.unlock();
-    this.setRace(7);
-    this.finishT = this.wrongT = 0;
+    this.setRace(roam ? 0 : 7, roam);
+    this.finishT = this.wrongT = this.strayT = 0;
     this.coins = -1;
     this.hudPlace = 0;
     this.hudItem = this.tableKey = '';
-    this.dots.forEach((d, i) => d.setAttribute('fill', this.field[i].kart));
-    this.sound.startMusic(132);
-    this.call(say('start'), 4);
+    this.dots.forEach((d, i) => {
+      d.style.display = this.field[i] ? '' : 'none';
+      if (this.field[i]) d.setAttribute('fill', this.field[i].kart);
+    });
+    this.sound.startMusic(roam ? 118 : 132);
+    this.call(roam ? 'No race, no rush, no finishing line. Go where you like and take your time!' : say('start'), 4);
     this.show('race');
     (document.activeElement as HTMLElement | null)?.blur();
   }
@@ -246,8 +254,10 @@ class Game {
     this.paintSound();
     const on = (id: string, f: () => void) => $(id).addEventListener('click', () => { this.sound.unlock(); this.sound.click(); f(); });
     on('go', () => this.start());
+    on('roam', () => this.start(true));
+    on('back', () => this.race.respawn(this.race.karts[ME]));
     on('again', () => this.start());
-    on('restart', () => { this.sound.pause(false); this.start(); });
+    on('restart', () => { this.sound.pause(false); this.start(this.roaming); });
     on('home', () => this.toMenu());
     on('quit', () => { this.sound.pause(false); this.toMenu(); });
     on('resume', () => this.setPaused(false));
@@ -258,12 +268,14 @@ class Game {
     const tips = [
       'Hold drift while turning. Sparks go teal, tangerine, then lilac. Let go for a bigger boost each time.',
       'Tap drift in the air for a trick, and land with a boost.',
-      'Karts bounce when they land hard. Hold drift as you touch down to stick the landing and slide.',
+      'Steer into a drift to charge sparks faster. Steer out of it to run wide.',
+      'Hold drift and a direction as you land to slide straight into the next bend.',
       'Tap the brake in a bend to tuck the nose in.',
       'Start holding the gas just as the countdown reaches 1.',
       'Fizz drops raise your top speed, up to 10. A bonk costs you 3.',
       'Tuck in behind a kart to catch its slipstream.',
-      'The sandy shortcut after the log tunnel is slow going, unless you are boosting.',
+      'You can leave the road anywhere. Grass is slow, sandy tracks and lakes are quicker, and a boost ignores all of it.',
+      'Look for the sandy track just before the last hairpin.',
     ];
     $('tips').innerHTML = tips.map((t) => `<li>${t}</li>`).join('');
     $('itemList').innerHTML = ITEM_IDS.map((i) => `<li>${ITEM_ICONS[i]}<span>${ITEMS[i].name}: ${ITEMS[i].tip.toLowerCase()}</span></li>`).join('');
@@ -272,8 +284,9 @@ class Game {
   private buildMap() {
     const svg = $('map');
     const [a, b] = [this.track.main.at(0), this.track.main.at(0)];
-    const p = this.map.map(a.x + a.rx * 30, a.z + a.rz * 30), q = this.map.map(b.x - b.rx * 30, b.z - b.rz * 30);
-    svg.innerHTML = `<path d="${this.map.d}" stroke="#2B2D6E" stroke-width="13"/><path d="${this.map.d}" stroke="#FFF8E7" stroke-width="7"/><path d="M${p}L${q}" stroke="#FF6B6B" stroke-width="4"/>`;
+    const p = this.map.map(a.x + a.rx * 42, a.z + a.rz * 42), q = this.map.map(b.x - b.rx * 42, b.z - b.rz * 42);
+    const { over, land, d } = this.map;
+    svg.innerHTML = `<image href="${land}" x="${-over}" y="${-over}" width="${100 + over * 2}" height="${100 + over * 2}"/><path d="${d}" stroke="#2B2D6E" stroke-width="6"/><path d="${d}" stroke="#FFF8E7" stroke-width="3"/><path d="M${p}L${q}" stroke="#FF6B6B" stroke-width="3"/>`;
     for (let i = 7; i >= 0; i--) {
       const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       c.setAttribute('r', i === ME ? '6' : '4');
@@ -342,7 +355,8 @@ class Game {
     } else if (e.type === 'startBoost') this.call('Perfect start!', 2);
     else if (e.type === 'startStall') this.call('Too many revs! The engine flooded.', 2.5);
     else if (e.type === 'hit') this.call(say('hit'));
-    else if (e.type === 'rescue') this.call('Up, up and out you go, mind the edge now, take it slow!');
+    else if (e.type === 'skipped') this.call('You skipped a big bit! Back you fly, to give that stretch another try.', 4.5);
+    else if (e.type === 'rescue') { if (this.callerT < 4) this.call('Up, up and out you go, mind the edge now, take it slow!'); }
     else if (e.type === 'launch' && this.callerT <= 0) this.call('Over the canyon, look at that, hold on tightly to your hat!');
     else if (e.type === 'overtake' && !me.finished) {
       if (e.place === 1) this.call(say('lead'));
@@ -351,8 +365,8 @@ class Game {
       this.shout('Finish!', true);
       this.race.autopilot(ME);
       this.finishT = 2.6;
-      const best = +(store.get('best') ?? Infinity);
-      if (me.finished < best) store.set('best', String(me.finished));
+      const best = +(store.get('best.v3') ?? Infinity);
+      if (me.finished < best) store.set('best.v3', String(me.finished));
       $('rhyme').textContent = say(e.place === 1 ? 'win' : e.place <= 3 ? 'podium' : 'rest');
       $('verdict').textContent = e.place === 1 ? 'You won!' : `You came ${e.place}${ordinal(e.place)}`;
       this.sound.bpm = 118;
@@ -422,7 +436,10 @@ class Game {
       this.dots[k.id].setAttribute('cy', y.toFixed(1));
     }
     const p = this.track.main.at(me.spot.s);
-    const wrong = me.spot.surface !== 'cut' && me.speed > 5 && Math.abs(angDiff(Math.atan2(p.tx, p.tz), me.dir)) > 2 && me.spin <= 0;
+    const wrong = !this.roaming && me.spot.off < 4 && me.speed > 5 && Math.abs(angDiff(Math.atan2(p.tx, p.tz), me.dir)) > 2 && me.spin <= 0;
+    // Far from the road in a race: offer the way back.
+    this.strayT = !this.roaming && !me.finished && me.spot.off > 45 && this.race.time > 0 ? this.strayT + dt : 0;
+    $('back').classList.toggle('on', this.strayT > 2.5);
     this.wrongT = wrong ? this.wrongT + dt : 0;
     $('wrong').classList.toggle('on', this.wrongT > 0.7);
   }

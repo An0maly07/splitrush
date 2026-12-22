@@ -2,7 +2,7 @@ import { Bot, inFront, type Difficulty } from './bots';
 import { BLAST, COINS, ITEM_IDS, JELLY, SWIRL, rollItem, type Blast, type Coin, type ItemBox, type ItemId, type Jelly, type Swirl } from './items';
 import { Kart, NO_INPUT, TUNE, type GameEvent, type Input } from './kart';
 import { Rng, clamp, damp, lerp, mod } from './math';
-import type { Track } from './track';
+import { MAX_CUT, type Track } from './track';
 
 export const DT = 1 / 60;
 export const COUNTDOWN = 3.6;
@@ -13,6 +13,8 @@ export interface RaceOptions {
   difficulty: Difficulty;
   /** Which kart ids are people. The rest are bots. */
   players?: number;
+  /** No countdown, laps or finish: just drive wherever you like. */
+  roam?: boolean;
 }
 
 /**
@@ -39,6 +41,7 @@ export class Race {
 
   constructor(readonly track: Track, readonly options: RaceOptions) {
     this.rng = new Rng(options.seed);
+    if (options.roam) this.time = this.lastCount = 0;
     const people = options.players ?? 1;
     const total = people + options.bots;
     for (let i = 0; i < total; i++) {
@@ -53,7 +56,7 @@ export class Race {
     }
     for (const s of track.def.boxRows) {
       const hw = track.main.at(s).hw;
-      for (const f of [-0.75, -0.45, -0.15, 0.15, 0.45, 0.75]) {
+      for (const f of [-0.78, -0.52, -0.26, 0, 0.26, 0.52, 0.78]) {
         const p = track.place(s, hw * f);
         this.boxes.push({ id: this.nextId++, x: p.x, y: p.y, z: p.z, s, l: hw * f, wait: 0 });
       }
@@ -63,6 +66,12 @@ export class Race {
         const s = c.s + i * 4.5;
         const p = track.place(s, lerp(c.l, c.m, c.n > 1 ? i / (c.n - 1) : 0));
         this.coins.push({ id: this.nextId++, x: p.x, y: p.y, z: p.z, s, wait: 0 });
+      }
+    }
+    for (const c of track.def.land.coins) {
+      for (let i = 0; i < c.n; i++) {
+        const x = c.x + Math.sin(c.yaw) * i * 4.5, z = c.z + Math.cos(c.yaw) * i * 4.5;
+        this.coins.push({ id: this.nextId++, x, y: track.locate(x, z).y, z, s: i * 4.5, wait: 0 });
       }
     }
     this.rank();
@@ -86,7 +95,7 @@ export class Race {
       this.waitOnGrid(inputs);
       return;
     }
-    if (before < 0) this.go();
+    if (before < 0 && !this.options.roam) this.go();
 
     for (const k of this.karts) {
       const bot = this.bots.get(k.id);
@@ -95,6 +104,7 @@ export class Race {
       this.holdItem(k, input);
       this.slipstream(k);
       this.unstick(k, input);
+      this.rejoin(k);
       if (k.lost) this.rescue(k);
     }
     this.collide();
@@ -159,14 +169,45 @@ export class Race {
     if (k.stuck > 2.2) this.respawn(k);
   }
 
-  /** A balloon sets fallen karts down on the far side. */
-  private rescue(k: Kart) {
-    k.lost = false;
-    const s = this.track.def.canyon.land + 8;
-    const gain = s - k.spot.s;
-    const dist = k.dist;
-    k.put(this.track, s, 0);
-    k.dist = dist + gain;
+  /**
+   * Karts may leave the road and join it again anywhere. A short cut across a
+   * field is fair, and so is dropping back. Skipping a big part of the lap is
+   * not, so a balloon carries the kart back to where it left.
+   */
+  private rejoin(k: Kart) {
+    const { track } = this, L = track.length;
+    if (k.spot.off > 5 && !k.away) k.away = { s: k.spot.s, dist: k.dist, driven: 0 };
+    if (!k.away) return;
+    k.away.driven += Math.abs(k.speed) * DT;
+    if (!k.grounded) return;
+    let gain = k.dist - k.away.dist, joined = k.spot.off < 0;
+    if (!joined) {
+      // Is this a different stretch of road from the one being followed?
+      const near = track.land.roadNear(k.x, k.z);
+      if (near < 0 || Math.abs(near - k.spot.hint) < 20) return;
+      const p = track.main.project(k.x, k.z, near), m = track.main.at(p.s);
+      if (Math.abs(p.l) > m.hw || Math.abs(m.y - k.y) > 3) return;
+      const ahead = mod(p.s - k.spot.s, L), jump = ahead < L - 1900 ? ahead : ahead - L;
+      gain += jump;
+      if (gain - k.away.driven < MAX_CUT || this.options.roam) {
+        k.dist += jump;
+        k.spot = track.locate(k.x, k.z, p.i, k.y);
+        joined = true;
+      }
+    }
+    if (joined && (gain - k.away.driven < MAX_CUT || this.options.roam)) {
+      k.away = null;
+      k.skipped = 0;
+    } else if ((k.skipped += DT) > 0.6) {
+      this.emit({ type: 'skipped', kart: k.id });
+      k.dist = k.away.dist;
+      this.rescue(k, k.away.s);
+    }
+  }
+
+  /** A balloon sets fallen karts back down on the road, past the canyon if that is where they fell. */
+  private rescue(k: Kart, s = k.spot.s) {
+    this.drop(k, s);
     k.y = k.py = k.y + 7;
     k.leap(0);
     k.safe = 2;
@@ -174,13 +215,19 @@ export class Race {
   }
 
   respawn(k: Kart) {
-    const dist = k.dist;
-    const over = this.track.isGap(k.spot.s) ? this.track.def.canyon.land + 8 - k.spot.s : 0;
-    k.put(this.track, k.spot.s + over, 0);
-    k.dist = dist + over;
-    k.lost = false;
+    this.drop(k);
     k.safe = 1.5;
     this.emit({ type: 'respawn', kart: k.id });
+  }
+
+  private drop(k: Kart, s = k.spot.s) {
+    const c = this.track.def.canyon, dist = k.dist;
+    const over = s > c.s && s < c.land + 8 ? c.land + 8 - s : 0;
+    k.put(this.track, s + over, 0);
+    k.dist = dist + over;
+    k.lost = false;
+    k.away = null;
+    k.skipped = 0;
   }
 
   private collide() {
@@ -202,11 +249,7 @@ export class Race {
         const kick = clamp(closing * 0.7, 1.5, 9);
         a.kx -= nx * kick; a.kz -= nz * kick;
         b.kx += nx * kick; b.kz += nz * kick;
-        if (closing > 2.5) {
-          this.emit({ type: 'bump', kart: a.id, other: b.id });
-          // Rubber bumpers: a good knock pops both karts up.
-          if (closing > 6) for (const k of [a, b]) if (k.grounded && k.drift === 0) { k.leap(3.4); k.bounced = 1; }
-        }
+        if (closing > 2.5) this.emit({ type: 'bump', kart: a.id, other: b.id });
       }
     }
   }
@@ -249,7 +292,7 @@ export class Race {
         const hw = this.track.main.at(s).hw - 1.5;
         const l = clamp(k.spot.l, -hw, hw);
         p = { ...this.track.place(s, l), s, l };
-      } else p.y = this.track.locate(p.x, p.z, k.spot.hint).y;
+      } else p.y = this.track.locate(p.x, p.z, k.spot.hint, k.y).y;
       this.jellies.push({ id: this.nextId++, x: p.x, y: p.y, z: p.z, s: p.s, l: p.l, owner: k.id, age: 0, fly: flip ? JELLY.fly : 0, from: [k.x, k.y + 1.6, k.z] });
       if (this.jellies.length > 20) this.jellies.shift();
     } else if (item === 'kazoo') {
@@ -390,6 +433,7 @@ export class Race {
   // ---- Laps and places ----
 
   private progress() {
+    if (this.options.roam) return;
     for (const k of this.karts) {
       const lap = Math.floor(k.dist / this.track.length) + 1;
       if (lap > k.lap) {

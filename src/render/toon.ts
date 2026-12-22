@@ -17,7 +17,13 @@ export const C = {
 export const uniforms = {
   uTime: { value: 0 },
   uPlayer: { value: new THREE.Vector3(0, -999, 0) },
+  uEye: { value: new THREE.Vector3() },
+  /** Scales every drawing distance: 1 on high quality, less on low. */
+  uDetail: { value: 1 },
 };
+
+/** Haze that softens the far side of the island. */
+export const HAZE = { colour: '#CDEBF3', near: 420, far: 3000 };
 
 // ---- Painted surfaces ----
 
@@ -124,7 +130,7 @@ function painted(m: THREE.MeshToonMaterial, key: string, o: PaintHooks = {}) {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float layer; varying vec3 vAt; varying vec3 vUpward; varying float vLayer;
-        uniform float uTime; uniform vec3 uPlayer; ${o.vertexHead ?? ''}`)
+        uniform float uTime; uniform vec3 uPlayer; uniform vec3 uEye; uniform float uDetail; ${o.vertexHead ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vAt = position; vUpward = normal; vLayer = layer; ${o.vertex ?? ''}`);
     s.fragmentShader = s.fragmentShader
@@ -155,35 +161,73 @@ export function ground(opts: THREE.MeshToonMaterialParameters, grain: Surface, f
   });
 }
 
-/** Island ground: meadow, striped hills and rock wherever it gets steep. */
+/** Island ground: meadow, flower fields, striped hills, sandy tracks, rock where it is steep and icing on the peaks. */
 export function landMaterial() {
   const col = (h: string) => { const c = new THREE.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; };
   return painted(new THREE.MeshToonMaterial({ gradientMap: ramp, color: '#ffffff' }), 'land', {
-    vertexHead: 'attribute float hill; varying float vHill;',
-    vertex: 'vHill = hill;',
-    fragmentHead: 'varying float vHill;',
+    // x: how hilly, y: metres to a sandy track, z: metres above the nearest lake.
+    vertexHead: 'attribute vec3 lie; varying vec3 vLie;',
+    vertex: 'vLie = lie;',
+    fragmentHead: 'varying vec3 vLie;',
     relief: 0.07,
     colour: `
       vec3 up = normalize(vUpward);
       float wave = vAt.y * 0.8 + sin(vAt.x * 0.07) * 1.1 + cos(vAt.z * 0.08) * 1.1;
       vec4 g = brush(${layerOf('grass')}, vAt, vec3(0.0, 1.0, 0.0));
       vec4 big = brush(${layerOf('grass')}, vAt.zyx * 0.13, vec3(0.0, 1.0, 0.0));
-      float band = smoothstep(-0.12, 0.12, sin(wave * 1.35) + (g.a - 0.5) * 0.35);
-      vec3 meadow = ${col('#6CCB79')};
-      vec3 striped = mix(${col('#56BC6E')}, ${col('#B0E47A')}, band);
-      vec3 grassy = mix(meadow, striped, smoothstep(0.3, 0.42, vHill + (g.a - 0.5) * 0.2)) * g.rgb * mix(vec3(1.0), big.rgb, 0.5);
+      float fuzz = g.a - 0.5;
+      float band = smoothstep(-0.12, 0.12, sin(wave * 0.62) + fuzz * 0.35);
+      // Broad drifts of colour, so no two fields look alike.
+      float drift = sin(vAt.x * 0.021 + 1.7 * sin(vAt.z * 0.013)) + cos(vAt.z * 0.026 + 1.3 * sin(vAt.x * 0.011));
+      vec3 meadow = mix(${col('#6CCB79')}, ${col('#8FDA72')}, smoothstep(0.1, 0.5, drift + fuzz * 0.6));
+      meadow = mix(meadow, ${col('#57BE7E')}, smoothstep(0.5, 0.9, -drift + fuzz * 0.6));
+      vec3 striped = mix(${col('#56BC6E')}, ${col('#A6E07A')}, band);
+      vec3 grassy = mix(meadow, striped, smoothstep(0.45, 0.6, vLie.x + fuzz * 0.2)) * g.rgb * mix(vec3(1.0), big.rgb, 0.5);
       vec4 r = brush(${layerOf('rock')}, vAt, up);
-      vec3 rocky = mix(${col('#B98463')}, ${col('#D9A47C')}, smoothstep(-0.2, 0.2, sin(vAt.y * 0.75 + sin(vAt.x * 0.1) * 1.4))) * r.rgb;
-      float steep = smoothstep(0.66, 0.6, up.y + (g.a - 0.5) * 0.12);
-      steep = max(steep, 1.0 - smoothstep(-8.0, -5.0, vAt.y + g.a * 2.0));
+      vec3 rocky = mix(${col('#B98463')}, ${col('#D9A47C')}, smoothstep(-0.2, 0.2, sin(vAt.y * 0.5 + sin(vAt.x * 0.06) * 1.4))) * r.rgb;
+      vec4 d = brush(${layerOf('sand')}, vAt, vec3(0.0, 1.0, 0.0));
+      float path = min(vLie.y, vLie.z * 2.5 - 1.5) + fuzz * 1.6;
+      vec3 sandy = mix(${col('#F6C878')}, ${col('#E5AE62')}, smoothstep(-1.4, -0.7, path)) * d.rgb;
+      grassy = mix(sandy, grassy, smoothstep(-0.25, 0.25, path));
+      float steep = smoothstep(0.7, 0.62, up.y + fuzz * 0.12);
       diffuseColor.rgb = mix(grassy, rocky, steep);
-      relief = mix(g.a / uScale[${layerOf('grass')}], r.a / uScale[${layerOf('rock')}] * 1.6, steep);`,
+      // Peaks are iced like buns, with the icing running down in drips.
+      float ang = atan(sin(vAt.x * 0.045), cos(vAt.z * 0.045));
+      float icing = smoothstep(-0.6, 0.6, vAt.y - 92.0 - sin(vAt.x * 0.16) * 5.0 - sin(vAt.z * 0.19 + ang) * 5.0);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(${col('#FFC9D6')}, ${col('#FFF8E7')}, smoothstep(0.0, 14.0, vAt.y - 94.0)) * mix(vec3(1.0), d.rgb, 0.4), icing);
+      relief = mix(g.a / uScale[${layerOf('grass')}], r.a / uScale[${layerOf('rock')}] * 1.6, steep) * (1.0 - icing);`,
   });
 }
 
-/** Toon material for props that sway, squash and lean out of the way as you pass. */
-export function wobbly(sway: number, bounce: number) {
-  return painted(new THREE.MeshToonMaterial({ gradientMap: ramp, vertexColors: true }), `wobbly${sway}-${bounce}`, {
+/** Cartoon water with drifting rings of foam. */
+export function waterMaterial(flow: number) {
+  const haze = new THREE.Color(HAZE.colour);
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: uniforms.uTime },
+    side: THREE.DoubleSide,
+    vertexShader: 'varying vec2 q; varying float far; void main(){ q = uv; vec4 v = modelViewMatrix * vec4(position, 1.0); far = -v.z; gl_Position = projectionMatrix * v; }',
+    fragmentShader: `varying vec2 q; varying float far; uniform float uTime;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+      float cell(vec2 p){ vec2 i = floor(p), f = fract(p); float d = 1.0; for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++){ vec2 o = vec2(x,y); float r = h(i+o); vec2 c = o + 0.5 + 0.4*sin(uTime*1.3 + 6.28*vec2(r, h(i+o+7.0))) - f; d = min(d, dot(c,c)); } return sqrt(d); }
+      void main(){ float a = cell(q + vec2(0.0, -uTime * ${flow.toFixed(2)})), b = cell(q * 0.31 + vec2(3.0, -uTime * ${(flow * 0.5).toFixed(2)}));
+        vec3 col = mix(vec3(0.05,0.44,0.60), vec3(0.14,0.68,0.74), smoothstep(0.2, 0.7, b));
+        float soft = clamp(fwidth(q.x) + fwidth(q.y), 0.02, 1.0);
+        float foam = smoothstep(0.66 - soft * 0.4, 0.68 + soft, a) * 0.8 * (1.0 - smoothstep(0.25, 0.9, soft));
+        col = mix(col, vec3(0.93,0.98,0.95), foam);
+        col = mix(col, vec3(${haze.r.toFixed(3)},${haze.g.toFixed(3)},${haze.b.toFixed(3)}), smoothstep(${HAZE.near.toFixed(1)}, ${HAZE.far.toFixed(1)}, far));
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+/**
+ * Toon material for props that sway, squash and lean out of the way as you
+ * pass. With a range, copies only show between those distances from the camera,
+ * and shrink away softly at the far end if asked to.
+ */
+export function wobbly(sway: number, bounce: number, range: [number, number] = [0, 1e6], soft = false) {
+  return painted(new THREE.MeshToonMaterial({ gradientMap: ramp, vertexColors: true }), `wobbly${sway}-${bounce}-${range}-${soft}`, {
     vertex: `
       #ifdef USE_INSTANCING
         vec3 root = instanceMatrix[3].xyz;
@@ -198,6 +242,8 @@ export function wobbly(sway: number, bounce: number) {
         // Blown aside by the kart, then springing back.
         vec3 push = vec3(normalize(off + 0.001), 0.0).xzy * close * lift * (2.2 + sin(uTime * 13.0 + ph));
         transformed += (transpose(mat3(instanceMatrix)) * push) / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);
+        float away = distance(root.xz, uEye.xz) / uDetail;
+        transformed *= step(${range[0].toFixed(1)}, away) * ${soft ? `(1.0 - smoothstep(${(range[1] * 0.72).toFixed(1)}, ${range[1].toFixed(1)}, away))` : `(1.0 - step(${range[1].toFixed(1)}, away))`};
       #endif`,
   });
 }

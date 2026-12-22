@@ -152,7 +152,6 @@ export class Sound {
         this.whoosh(v);
         [392, 523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.2, 'triangle', 0.15 * v, { at: this.ctx!.currentTime + i * 0.06 }));
         break;
-      case 'bounce': this.boing(150, 0.2 * v); break;
       case 'coin': if (mine) { this.tone(1319, 0.09, 'triangle', 0.16); this.tone(1976, 0.24, 'triangle', 0.15, { at: this.ctx.currentTime + 0.07 }); } break;
       case 'guard': if (mine) this.tone(300, 0.16, 'sine', 0.3, { to: 180, wobble: 0.12 }); break;
       case 'rescue': this.tone(300, 0.7, 'sine', 0.3 * v, { to: 1100, wobble: 0.05 }); break;

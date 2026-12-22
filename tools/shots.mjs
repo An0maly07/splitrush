@@ -68,19 +68,50 @@ const at = async (name, s, sec, setup = '') => {
   await run(sec);
   await shot(name);
 };
-await at('shortcut', 905, 0.2);
-await at('path', 940, 0.1, 'const p = g.track.cut.at(60); k.x = k.px = p.x; k.y = k.py = p.y; k.z = k.pz = p.z; k.dir = k.yaw = k.pyaw = Math.atan2(p.tx, p.tz); k.spot = g.track.locate(k.x, k.z); k.speed = 5;');
-await at('ramp', 95, 0.2);
-await at('ripples', 360, 0.3);
-await at('under', 480, 0.2);
-await at('tunnel', 780, 0.2);
-await at('inside', 830, 0.2);
-await at('canyon', 1240, 0.2);
-await at('fly', 1262, 0.7);
-await at('bridge', 1650, 0.4);
-await at('boings', 2030, 0.2);
-await at('valley', 1400, 0.5);
-await at('items', 1020, -9, 'k.shield = 6; const p = g.track.place(1041, 3); g.race.jellies.push({ id: 5, ...p, s: 1041, l: 3, owner: 3, age: 2, fly: 0, from: [0, 0, 0] }); const q = g.track.place(1038, -3); g.race.swirls.push({ id: 6, x: q.x, y: q.y, z: q.z, px: q.x, pz: q.z, s: 1038, l: -3, owner: 0, target: -1, age: 0.5, way: 1 });');
+await at('ramp', 160, 0.2);
+await at('lake', 706, 0.6);
+await at('bridge', 846, 0.3);
+await at('village', 1051, 0.4);
+await at('climb', 1356, 0.6);
+await at('peak', 1766, 0.5);
+await at('pass', 2016, 0.4);
+await at('canyon', 2176, 0.2);
+await at('fly', 2226, 1.2);
+await at('boings', 2456, 0.2);
+await at('tunnel', 2656, 0.2);
+await at('inside', 2716, 0.2);
+await at('over', 2916, 0.4);
+await at('under', 3856, 0.3);
+await at('ripples', 3956, 0.4);
+await at('valley', 4390, 0.4);
+await at('hairpin', 4970, 0.4);
+await at('home', 5170, 0.4);
+await at('items', 1086, -9, 'k.shield = 6; const p = g.track.place(1107, 3); g.race.jellies.push({ id: 5, ...p, s: 1107, l: 3, owner: 3, age: 2, fly: 0, from: [0, 0, 0] }); const q = g.track.place(1104, -3); g.race.swirls.push({ id: 6, x: q.x, y: q.y, z: q.z, px: q.x, pz: q.z, s: 1104, l: -3, owner: 0, target: -1, age: 0.5, way: 1 });');
+/** Out in the open: a place, a heading and a speed. */
+const field = async (name, x, z, yaw, ticks = 20) => {
+  if (!want(name)) return;
+  await page.evaluate((x, z, yaw, n) => {
+    const g = window.rushGame;
+    g.start(true);
+    const k = g.race.karts[0], L = g.track.land;
+    k.spot = g.track.locate(x, z); k.x = k.px = x; k.z = k.pz = z; k.y = k.py = k.spot.y; k.dir = k.yaw = k.pyaw = yaw; k.speed = 26; g.view.cut();
+    g.controls.read = () => ({ steer: 0, throttle: 1, brake: 0, drift: false, item: false, flip: false, look: false });
+    const r = g.view.renderer, real = r.render;
+    r.render = () => {};
+    for (let i = 0; i < n; i++) g.tick(1 / 60);
+    r.render = real;
+    g.tick(1 / 60);
+  }, x, z, yaw, ticks);
+  await shot(name);
+};
+await field('beacon', 230, 296, 1.2);
+await field('beach', 250, 640, 1.9, 60);
+await field('mill', 100, 150, 1.1);
+await field('coast', 566, -560, 3.0);
+await field('summit', 1306, 470, -2.0);
+await field('jump', 801, 306, 1.3, 60);
+await field('water', 330, 600, 1.4, 60);
+await field('ravine', 916, 60, 1.5, 5);
 // Poses worth checking after a physics change: sliding, flying and landing.
 const steer = async (name, s, ticks, code) => {
   if (!want(name)) return;
@@ -98,14 +129,14 @@ const steer = async (name, s, ticks, code) => {
   }, s, ticks, code);
   await shot(name);
 };
-await steer('drift', 1450, 75, 'return { steer: -0.9, drift: true };');
-await steer('boing', 2040, 38, 'k.x += 0; return { steer: i < 10 ? -0.5 : 0 };');
-await steer('hopping', 1420, 9, 'return { drift: i > 2 };');
-await steer('jump', 100, 48, 'return {};');
+await steer('drift', 1766, 75, 'return { steer: -0.9, drift: true };');
+await steer('boing', 2462, 38, 'k.x += 0; return { steer: i < 10 ? -0.5 : 0 };');
+await steer('hopping', 4700, 9, 'return { drift: i > 2 };');
+await steer('leap', 166, 56, 'return {};');
 if (want('top')) {
   await page.evaluate(() => {
     const v = window.rushGame.view, c = v.camera;
-    c.position.set(260, 520, -330); c.lookAt(260, 0, 40); c.fov = 58; c.far = 4000; c.updateProjectionMatrix();
+    c.position.set(540, 1250, -1150); c.lookAt(540, 0, 60); c.fov = 58; c.far = 8000; c.updateProjectionMatrix();
     v.scene.fog.near = 5000; v.scene.fog.far = 9000;
     v.world.group.traverse((o) => { if (o.userData.reach) o.visible = true; });
     v.renderer.render(v.scene, c);
