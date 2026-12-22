@@ -44,7 +44,7 @@ Every key can be changed under **Controls** in the menu. The same screen has two
 | `src/render/` | Everything you see: track, scenery, characters, particles, camera. |
 | `src/audio/` | The engine mix, sound effects and song choice. Recordings are in `sfx/`, songs in `public/music/`, and `tools/sounds.py` rebuilds both. |
 | `src/ui/` | Menus, race display, icons, controls and the rhyming caller. |
-| `src/textures/` | Painted surfaces for the road, land, props and characters, made by `tools/textures.py`. |
+| `src/textures/` | Surfaces for the road, land, leaves, props and characters, made by `tools/textures.py`. |
 | `test/` | Checks that bots finish, items work, drifting pays off and nobody can skip half a lap. |
 
 Good places to tweak:
@@ -66,6 +66,6 @@ Good places to tweak:
 | `npm run build` | Makes the website in `dist/` |
 | `npm run build:single` | Packs the whole game into one HTML file in `dist-single/` |
 
-`python3 tools/textures.py` repaints the textures. It needs `numpy` and `opencv-python-headless`.
+`python3 tools/textures.py` makes the textures again. It needs `numpy` and `opencv-python-headless`.
 
 Outside assets and their licences are listed in [CREDITS.md](CREDITS.md).
