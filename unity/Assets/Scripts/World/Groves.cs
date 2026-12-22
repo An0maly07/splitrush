@@ -33,8 +33,6 @@ namespace SplitRush
         [HideInInspector] public float[] sizes = Array.Empty<float>();
         private Matrix4x4[] copies;
         private readonly Plane[] view = new Plane[6];
-        /// <summary>Things this close still throw a shadow into the picture from outside it.</summary>
-        private const float ShadowReach = 90;
 
         private void OnEnable()
         {
@@ -54,7 +52,7 @@ namespace SplitRush
                 float away = Vector3.Distance(eye, g.bounds.center) - g.bounds.extents.magnitude;
                 if (!all && g.reach > 0 && away > g.reach * Look.Detail) continue;
                 // Handing Unity a group costs time even if it then skips it, so skip what is out of sight first.
-                if (!all && (away > ShadowReach || !g.shadow) && !GeometryUtility.TestPlanesAABB(view, g.bounds)) continue;
+                if (!all && (away > Look.ShadowReach || !g.shadow) && !GeometryUtility.TestPlanesAABB(view, g.bounds)) continue;
                 Draw(g.mesh, g.material, copies, g.start, g.count, g.bounds, g.shadow);
             }
         }

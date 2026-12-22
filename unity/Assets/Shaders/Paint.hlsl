@@ -12,11 +12,52 @@ float3 _RushEye;
 // Scales every drawing distance: 1 on high quality, less on low.
 float _RushDetail;
 
-// Haze that softens the far side of the island. Colours are linear.
-static const half3 HAZE = half3(0.6105, 0.8308, 0.8963);
+// ---- Air: sky, clouds and haze. Colours are linear. ----
+
+// Soft noise that repeats without a seam. Red is billows, green and blue are how steeply they slope, alpha is wisps.
+TEXTURE2D(_RushNoise);
+SAMPLER(sampler_RushNoise);
+// Strength of the cloud shadows, from 0 to 1.
+float _RushClouds;
+// Light thrown by boosts and drift sparks: place and reach in metres, and colour.
+#define GLOWS 4
+float4 _RushGlowAt[GLOWS];
+half4 _RushGlowTint[GLOWS];
+
+static const half3 HAZE = half3(0.6105, 0.8308, 0.8963), WARM = half3(1.0, 0.72, 0.4);
 static const float HAZE_NEAR = 420, HAZE_FAR = 3000;
 
-half3 Haze(half3 colour, float depth) { return lerp(colour, HAZE, smoothstep(HAZE_NEAR, HAZE_FAR, depth)); }
+float3 SunWay() { return _MainLightPosition.xyz; }
+
+// The sky in one direction: cream at the horizon, deep blue above, and a glow around the sun.
+half3 SkyAt(float3 way)
+{
+    half3 c = lerp(half3(1.0, 0.8469, 0.5711), half3(0.3424, 0.7454, 0.9131), smoothstep(-0.06, 0.2, way.y));
+    c = lerp(c, half3(0.0704, 0.3467, 0.8), smoothstep(0.15, 0.8, way.y));
+    float near = saturate(dot(way, SunWay()));
+    return c + WARM * (pow(near, 6.0) * 0.16 + pow(near, 60.0) * 0.45);
+}
+
+half3 HazeColour(float3 at)
+{
+    float toSun = saturate(dot(normalize(at - _WorldSpaceCameraPos), SunWay()));
+    return lerp(HAZE, half3(1.0, 0.83, 0.62), pow(toSun, 5.0) * 0.6);
+}
+
+// Haze that softens the far side of the island, glows towards the sun and lies a little thicker in the valleys.
+half3 Haze(half3 colour, float depth, float3 at)
+{
+    float mist = saturate((34.0 - at.y) / 50.0) * smoothstep(90.0, 900.0, depth) * 0.3;
+    return lerp(colour, HazeColour(at), max(mist, smoothstep(HAZE_NEAR, HAZE_FAR, depth)));
+}
+
+// How much sun gets past the clouds that drift over the island.
+half CloudLight(float3 at)
+{
+    float2 p = at.xz + SunWay().xz * ((180.0 - at.y) / max(0.2, SunWay().y));
+    float c = SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, p / 760.0 + _RushTime * float2(0.006, 0.0035)).r;
+    return 1.0 - smoothstep(0.52, 0.66, c) * 0.62 * _RushClouds;
+}
 
 // ---- Painted surfaces ----
 
@@ -59,21 +100,54 @@ float3 Emboss(float3 at, float3 n, float h)
 // ---- Light ----
 
 // Light from the sky above and off the grass below.
-static const half3 SKY_LIGHT = half3(0.7758, 0.9047, 1.0) * 1.75, GRASS_LIGHT = half3(0.5457, 0.7991, 0.3813) * 1.75;
+static const half3 SKY_LIGHT = half3(0.66, 0.86, 1.08) * 1.62, GRASS_LIGHT = half3(0.56, 0.74, 0.42) * 1.6;
+
+struct Look
+{
+    half3 colour;
+    float3 normal, at;
+    // Whether it takes shadows, how much it shines, and how much sun comes through from behind, each from 0 to 1.
+    half receive, gloss, leafy;
+};
 
 // Three soft-edged bands of light: shade, middle and sun.
 half Band(half lit)
 {
     half x = lit * 0.5 + 0.5;
-    return (128.0 + 46.0 * smoothstep(0.44, 0.48, x) + 46.0 * smoothstep(0.58, 0.62, x) + 35.0 * smoothstep(0.8, 0.84, x)) / 255.0;
+    return 0.36 + 0.24 * smoothstep(0.43, 0.49, x) + 0.22 * smoothstep(0.57, 0.63, x) + 0.18 * smoothstep(0.78, 0.86, x);
 }
 
-half3 Cartoon(half3 colour, float3 normal, float3 at, half receive)
+half3 Cartoon(Look s)
 {
-    Light sun = GetMainLight(TransformWorldToShadowCoord(at), at, half4(1, 1, 1, 1));
-    half shadow = lerp(1.0, sun.shadowAttenuation, receive);
-    half3 light = sun.color * (Band(dot(normal, sun.direction)) * shadow) + lerp(GRASS_LIGHT, SKY_LIGHT, normal.y * 0.5 + 0.5);
-    return colour * light * INV_PI;
+    Light sun = GetMainLight(TransformWorldToShadowCoord(s.at), s.at, half4(1, 1, 1, 1));
+    half cloud = CloudLight(s.at), open = lerp(1.0, sun.shadowAttenuation, s.receive) * cloud;
+    float3 eye = normalize(_WorldSpaceCameraPos - s.at);
+    half facing = dot(s.normal, sun.direction), across = saturate(dot(s.normal, eye));
+    half3 light = sun.color * (Band(facing) * open) + lerp(GRASS_LIGHT, SKY_LIGHT, s.normal.y * 0.5 + 0.5);
+    // Colour warms up where the light turns into shade.
+    half turn = smoothstep(-0.25, 0.0, facing) * (1.0 - smoothstep(0.05, 0.35, facing)) * open;
+    light += half3(0.9, 0.34, 0.08) * (turn * 0.55);
+    for (int i = 0; i < GLOWS; i++)
+    {
+        float3 to = _RushGlowAt[i].xyz - s.at;
+        half fall = saturate(1.0 - dot(to, to) * _RushGlowAt[i].w);
+        light += _RushGlowTint[i].rgb * (fall * fall * saturate(dot(s.normal, normalize(to)) * 0.6 + 0.4));
+    }
+    half3 lit = s.colour * light * INV_PI;
+    // Sun shining through leaves and petals towards you.
+    half behind = pow(saturate(dot(-eye, sun.direction)), 3.0) * s.leafy * open;
+    lit += s.colour * s.colour * sun.color * (behind * 0.55);
+    // A soft edge of sky light, then a clean highlight and the sky mirrored in anything shiny.
+    half edge = pow(1.0 - across, 4.0);
+    lit += SKY_LIGHT * (edge * 0.12 * saturate(s.normal.y * 0.5 + 0.6));
+    if (s.gloss > 0.01)
+    {
+        float3 mirror = reflect(-eye, s.normal);
+        half shine = smoothstep(0.955, 0.975, dot(mirror, sun.direction)) * open;
+        lit = lerp(lit, SkyAt(normalize(mirror + float3(0, 0.05, 0))), (0.05 + 0.6 * edge) * s.gloss * saturate(mirror.y + 0.6));
+        lit += sun.color * (shine * 0.5 * s.gloss);
+    }
+    return lit;
 }
 
 #endif

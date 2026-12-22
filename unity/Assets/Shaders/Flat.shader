@@ -28,12 +28,13 @@ Shader "Split Rush/Flat"
             SAMPLER(sampler_BaseMap);
 
             struct Attributes { float4 position : POSITION; float2 uv : TEXCOORD0; };
-            struct Varyings { float4 position : SV_POSITION; float3 uv : TEXCOORD0; };
+            struct Varyings { float4 position : SV_POSITION; float3 uv : TEXCOORD0; float3 world : TEXCOORD1; };
 
             Varyings Vert(Attributes v)
             {
                 Varyings o;
-                o.position = TransformObjectToHClip(v.position.xyz);
+                o.world = TransformObjectToWorld(v.position.xyz);
+                o.position = TransformWorldToHClip(o.world);
                 o.uv = float3(TRANSFORM_TEX(v.uv, _BaseMap), o.position.w);
                 return o;
             }
@@ -41,7 +42,7 @@ Shader "Split Rush/Flat"
             half4 Frag(Varyings i) : SV_Target
             {
                 half4 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv.xy) * _Color;
-                return half4(Haze(c.rgb, i.uv.z), c.a);
+                return half4(Haze(c.rgb, i.uv.z, i.world), c.a);
             }
             ENDHLSL
         }

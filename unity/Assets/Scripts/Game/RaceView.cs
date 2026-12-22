@@ -13,6 +13,8 @@ namespace SplitRush
         public Puffs puffs;
         public Camera cam;
         public Light sun;
+        /// <summary>Glow, colours and the other effects laid over the picture.</summary>
+        public UnityEngine.Rendering.Volume effects;
         /// <summary>The eight racers, in the order they line up on the menu.</summary>
         public RacerRig[] racers = Array.Empty<RacerRig>();
         public Mesh box, drop, goo, ring, disc, ball;
@@ -23,6 +25,7 @@ namespace SplitRush
         private Track track;
         private readonly List<KartView> karts = new List<KartView>();
         private readonly Matrix4x4[] copies = new Matrix4x4[Groves.Most];
+        private readonly List<int> lit = new List<int>();
         private MaterialPropertyBlock fade;
         private static readonly int ColourId = Shader.PropertyToID("_Color");
         private static readonly Color[] Confetti = { Tint.Coral, Tint.Lemon, Tint.Teal, Tint.Lilac, Tint.Green, Tint.Tangerine };
@@ -54,10 +57,38 @@ namespace SplitRush
             Look.Player = karts[me].Position;
             Chase.Aim(race.Karts[me], karts[me], dt, shot, race);
             eye = cam.transform.position;
+            Glows(race, eye);
             Look.Share(eye);
             Things(race, alpha);
             meadow.Follow(eye);
             puffs.Step(dt);
+        }
+
+        /// <summary>Boosts and drift sparks light up the road around the nearest karts.</summary>
+        private void Glows(Race race, Vector3 eye)
+        {
+            Array.Clear(Look.GlowTint, 0, Look.Glows);
+            for (int n = 0; n < Look.Glows; n++)
+            {
+                int best = -1;
+                float near = 120;
+                for (int i = 0; i < karts.Count; i++)
+                {
+                    float away = Vector3.Distance(eye, karts[i].Position);
+                    if (away >= near || lit.Contains(i) || race.Karts[i].Boost <= 0 && race.Karts[i].Tier <= 0) continue;
+                    near = away;
+                    best = i;
+                }
+                if (best < 0) break;
+                lit.Add(best);
+                var k = race.Karts[best];
+                bool boost = k.Boost > 0;
+                var tint = (boost ? Tint.Tangerine : Tint.Spark[k.Tier]).linear;
+                var at = karts[best].Position - Flip.Point(Mathf.Sin(karts[best].Heading), 0, Mathf.Cos(karts[best].Heading)) * 1.6f;
+                Look.GlowAt[n] = new Vector4(at.x, at.y + 0.9f, at.z, boost ? 1 / 64f : 1 / 30f);
+                Look.GlowTint[n] = tint * ((boost ? 3.4f : 2.4f) * (0.85f + 0.15f * Mathf.Sin(Look.Clock * 41 + best)));
+            }
+            lit.Clear();
         }
 
         // ---- Items ----

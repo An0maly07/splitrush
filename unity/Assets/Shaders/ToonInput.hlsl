@@ -18,6 +18,7 @@ CBUFFER_START(UnityPerMaterial)
     half _Receive;
     half _Haze;
     float _Cull;
+    float _Gloss;
 CBUFFER_END
 
 TEXTURE2D(_BaseMap);

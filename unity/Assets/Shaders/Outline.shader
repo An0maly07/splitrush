@@ -25,17 +25,18 @@ Shader "Split Rush/Outline"
             CBUFFER_END
 
             struct Attributes { float4 position : POSITION; float3 normal : NORMAL; };
-            struct Varyings { float4 position : SV_POSITION; float depth : TEXCOORD0; };
+            struct Varyings { float4 position : SV_POSITION; float depth : TEXCOORD0; float3 world : TEXCOORD1; };
 
             Varyings Vert(Attributes v)
             {
                 Varyings o;
-                o.position = TransformObjectToHClip(v.position.xyz + normalize(v.normal) * _Width);
+                o.world = TransformObjectToWorld(v.position.xyz + normalize(v.normal) * _Width);
+                o.position = TransformWorldToHClip(o.world);
                 o.depth = o.position.w;
                 return o;
             }
 
-            half4 Frag(Varyings i) : SV_Target { return half4(Haze(_Color.rgb, i.depth), 1); }
+            half4 Frag(Varyings i) : SV_Target { return half4(Haze(_Color.rgb, i.depth, i.world), 1); }
             ENDHLSL
         }
     }

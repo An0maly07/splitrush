@@ -46,7 +46,9 @@ Shader "Split Rush/Puffs"
                 float a = atan2(i.p.y, i.p.x) + i.look.x * 3.0;
                 float edge = i.look.y > 0.5 ? 0.27 + 0.2 * cos(a * 5.0) : 0.48;
                 clip(edge - r);
-                return half4(lerp(i.tint, half3(1.0, 0.97, 0.88), (1.0 - smoothstep(0.0, edge, r)) * 0.55), min(1.0, i.look.x * 2.5));
+                half3 c = lerp(i.tint, half3(1.0, 0.97, 0.88), (1.0 - smoothstep(0.0, edge, r)) * 0.55);
+                // Sparks are bright enough to glow.
+                return half4(c * (1.0 + i.look.y * 1.2), min(1.0, i.look.x * 2.5));
             }
             ENDHLSL
         }

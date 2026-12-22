@@ -26,9 +26,17 @@ Shader "Split Rush/Sky"
 
             half4 Frag(Varyings i) : SV_Target
             {
-                float y = normalize(i.way).y;
-                half3 c = lerp(half3(1.0, 0.93, 0.78), half3(0.62, 0.88, 0.96), smoothstep(-0.06, 0.2, y));
-                return half4(SRGBToLinear(lerp(c, half3(0.34, 0.68, 0.93), smoothstep(0.2, 0.75, y))), 1);
+                float3 way = normalize(i.way);
+                half3 c = SkyAt(way);
+                // Thin, high wisps of cloud that drift across.
+                float2 p = way.xz / (max(0.0, way.y) + 0.14);
+                float2 drift = _RushTime * float2(0.0022, 0.001);
+                float wisp = SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, p * float2(0.13, 0.3) + drift).a * SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, p * 0.09 - drift).r;
+                float near = saturate(dot(way, SunWay()));
+                c = lerp(c, half3(1.0, 0.97, 0.92) + WARM * (pow(near, 20.0) * 0.5), smoothstep(0.24, 0.5, wisp) * 0.6 * smoothstep(0.04, 0.3, way.y));
+                // The sun itself, bright enough to glow.
+                c += half3(1.0, 0.86, 0.6) * (smoothstep(0.9986, 0.9992, near) * 7.0);
+                return half4(c, 1);
             }
             ENDHLSL
         }

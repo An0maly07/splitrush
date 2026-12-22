@@ -16,6 +16,7 @@ Shader "Split Rush/Toon"
         _Bounce ("Bounce", Float) = 0
         _Near ("Shown from", Float) = 0
         _Far ("Shown up to", Float) = 1000000
+        _Gloss ("Shine (ground only)", Range(0, 1)) = 0
         [Toggle] _Soft ("Shrink away softly", Float) = 0
         [Toggle] _Receive ("Takes shadows", Float) = 1
         [Toggle] _Haze ("Fades into the haze", Float) = 1
@@ -36,7 +37,7 @@ Shader "Split Rush/Toon"
             #pragma fragment Frag
             #pragma multi_compile_instancing
             #pragma instancing_options assumeuniformscaling
-            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma shader_feature_local _ _GROUND _LAND
             #pragma shader_feature_local_fragment _MAP
@@ -54,6 +55,22 @@ Shader "Split Rush/Toon"
             HLSLPROGRAM
             #pragma target 3.5
             #pragma vertex ShadowVert
+            #pragma fragment ShadowFrag
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling
+            #pragma shader_feature_local_vertex _WOBBLY
+            #include "ToonShadow.hlsl"
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Depth"
+            Tags { "LightMode" = "DepthOnly" }
+            ColorMask R
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex DepthVert
             #pragma fragment ShadowFrag
             #pragma multi_compile_instancing
             #pragma instancing_options assumeuniformscaling

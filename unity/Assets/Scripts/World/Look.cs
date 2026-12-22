@@ -12,26 +12,38 @@ namespace SplitRush
 
         private static readonly int PaintId = Shader.PropertyToID("_Paint"), TimeId = Shader.PropertyToID("_RushTime"), PlayerId = Shader.PropertyToID("_RushPlayer");
         private static readonly int EyeId = Shader.PropertyToID("_RushEye"), DetailId = Shader.PropertyToID("_RushDetail");
+        private static readonly int NoiseId = Shader.PropertyToID("_RushNoise"), CloudsId = Shader.PropertyToID("_RushClouds"), GlowAtId = Shader.PropertyToID("_RushGlowAt"), GlowTintId = Shader.PropertyToID("_RushGlowTint");
 
         /// <summary>Seconds, standing still while the game is paused.</summary>
         public static float Clock { get; private set; }
         public static Vector3 Player = new Vector3(0, -999, 0);
         /// <summary>Scales every drawing distance: 1 on high quality, less on low.</summary>
         public static float Detail = 1;
+        /// <summary>Things this close still throw a shadow into the picture from outside it, in metres.</summary>
+        public static float ShadowReach = 90;
+        /// <summary>The most karts that light up the ground at once.</summary>
+        public const int Glows = 4;
+        /// <summary>Light from boosts and sparks: place and 1 / reach squared, and colour.</summary>
+        public static readonly Vector4[] GlowAt = new Vector4[Glows], GlowTint = new Vector4[Glows];
 
         private Texture2DArray paint;
+        private Texture2D noise;
 
         private void OnEnable()
         {
             paint = LoadPaint();
+            noise = Noise.Make();
             Shader.SetGlobalTexture(PaintId, paint);
+            Shader.SetGlobalTexture(NoiseId, noise);
+            Shader.SetGlobalFloat(CloudsId, 1);
             Player = new Vector3(0, -999, 0);
         }
 
         private void OnDisable()
         {
-            if (Application.isPlaying) Destroy(paint);
-            else DestroyImmediate(paint);
+            foreach (var t in new Texture[] { paint, noise })
+                if (Application.isPlaying) Destroy(t);
+                else DestroyImmediate(t);
         }
 
         private void Update()
@@ -46,6 +58,8 @@ namespace SplitRush
             Shader.SetGlobalVector(PlayerId, Player);
             Shader.SetGlobalVector(EyeId, eye);
             Shader.SetGlobalFloat(DetailId, Detail);
+            Shader.SetGlobalVectorArray(GlowAtId, GlowAt);
+            Shader.SetGlobalVectorArray(GlowTintId, GlowTint);
         }
 
         /// <summary>

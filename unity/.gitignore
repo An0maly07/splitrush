@@ -12,3 +12,5 @@
 /Assets/Generated.meta
 /Assets/StreamingAssets/
 /Assets/StreamingAssets.meta
+# Left behind by a browser build.
+/Data/

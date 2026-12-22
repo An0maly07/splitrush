@@ -16,12 +16,12 @@ namespace SplitRush
     public sealed class Filmer : MonoBehaviour
     {
         /// <summary>Pictures from the driver's seat: seconds into the race.</summary>
-        private static readonly (string name, float at)[] Drive = { ("grid", -1), ("start", 4), ("bend", 14), ("bridge", 20), ("fields", 34), ("canyon", 45), ("tunnel", 53), ("village", 68), ("lap", 88) };
+        private static readonly (string name, float at)[] Drive = { ("grid", -1), ("start", 4), ("bend", 14), ("bridge", 20), ("fields", 34), ("canyon", 45), ("tunnel", 56), ("village", 68), ("lap", 88) };
         /// <summary>Pictures from fixed places: where the lens is, and what it looks at, in the race's own axes.</summary>
         private static readonly (string name, Vector3 from, Vector3 to)[] Views =
         {
-            ("lake", new Vector3(560, 9, 470), new Vector3(400, 4, 590)), ("sunward", new Vector3(20, 9, -40), new Vector3(150, 60, -130)),
-            ("wood", new Vector3(546.7f + 16, 18, -621.7f + 16), new Vector3(546.7f, 18, -621.7f)), ("island", new Vector3(-120, 190, -520), new Vector3(560, 20, 260)),
+            ("lake", new Vector3(560, 26, 470), new Vector3(400, 0, 590)), ("sunward", new Vector3(20, 9, -40), new Vector3(102, 66, -98)),
+            ("pond", new Vector3(-60, 14, -40), new Vector3(-142, 0, 52)), ("island", new Vector3(-120, 190, -520), new Vector3(560, 20, 260)),
         };
 
         public string folder;
@@ -33,6 +33,8 @@ namespace SplitRush
         private IEnumerator Start()
         {
             Directory.CreateDirectory(folder);
+            // The game sets this by itself. Pictures taken on request come out far too bright without it.
+            GraphicsSettings.lightsUseLinearIntensity = true;
             Time.captureDeltaTime = 1 / 30f;
             UnityEngine.Random.InitState(5);
             var game = FindAnyObjectByType<Game>();

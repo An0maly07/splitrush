@@ -103,33 +103,123 @@ namespace SplitRush.Editing
             PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.None;
 
-            var renderer = ScriptableObject.CreateInstance<UniversalRendererData>();
-            Save(renderer, "Renderer.asset");
-            ResourceReloader.ReloadAllNullIn(renderer, "Packages/com.unity.render-pipelines.universal");
+GraphicsSettings.lightsUseLinearIntensity = true;
+            var plain = Renderer("Renderer", false);
+            var shaded = Renderer("Renderer with soft shade", true);
+            var levels = new[]
+            {
+                Level(Quality.Low, plain, 2, false, 1024, 55, 1),
+                Level(Quality.Medium, plain, 4, true, 2048, 80, 1),
+                Level(Quality.High, shaded, 4, true, 4096, 170, 2),
+                Level(Quality.Ultra, shaded, 4, true, 4096, 300, 4),
+            };
+            GraphicsSettings.defaultRenderPipeline = levels[(int)Quality.High];
+
+            // One quality level in Unity for each of ours, so that Unity keeps the right parts of every shader.
+            var file = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/QualitySettings.asset")[0]);
+            var list = file.FindProperty("m_QualitySettings");
+            list.arraySize = levels.Length;
+            for (int i = 0; i < levels.Length; i++)
+            {
+                var one = list.GetArrayElementAtIndex(i);
+                one.FindPropertyRelative("name").stringValue = ((Quality)i).ToString();
+                one.FindPropertyRelative("customRenderPipeline").objectReferenceValue = levels[i];
+                one.FindPropertyRelative("vSyncCount").intValue = 1;
+                one.FindPropertyRelative("anisotropicTextures").intValue = (int)AnisotropicFiltering.Enable;
+                one.FindPropertyRelative("excludedTargetPlatforms").arraySize = 0;
+            }
+            var defaults = file.FindProperty("m_PerPlatformDefaultQuality");
+            for (int i = 0; i < defaults.arraySize; i++) defaults.GetArrayElementAtIndex(i).FindPropertyRelative("second").intValue = (int)Quality.High;
+            file.FindProperty("m_CurrentQuality").intValue = (int)Quality.High;
+            file.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static UniversalRendererData Renderer(string name, bool shade)
+        {
+            var r = ScriptableObject.CreateInstance<UniversalRendererData>();
+            r.postProcessData = Load<PostProcessData>("Packages/com.unity.render-pipelines.universal/Runtime/Data/PostProcessData.asset");
+            Save(r, name + ".asset");
+            ResourceReloader.ReloadAllNullIn(r, "Packages/com.unity.render-pipelines.universal");
+            if (!shade) return r;
+            var f = ScriptableObject.CreateInstance<ScreenSpaceAmbientOcclusion>();
+            f.name = "Soft shade";
+            AssetDatabase.AddObjectToAsset(f, r);
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(f, out string _, out long id);
+            var o = new SerializedObject(r);
+            var features = o.FindProperty("m_RendererFeatures");
+            features.arraySize = 1;
+            features.GetArrayElementAtIndex(0).objectReferenceValue = f;
+            var map = o.FindProperty("m_RendererFeatureMap");
+            map.arraySize = 1;
+            map.GetArrayElementAtIndex(0).longValue = id;
+            o.ApplyModifiedPropertiesWithoutUndo();
+            return r;
+        }
+
+        private static UniversalRenderPipelineAsset Level(Quality level, UniversalRendererData renderer, int smooth, bool rich, int shadowMap, float shadowReach, int cascades)
+        {
             var urp = UniversalRenderPipelineAsset.Create(renderer);
-            Save(urp, "Pipeline.asset");
-            urp.msaaSampleCount = 4;
-            urp.supportsHDR = false;
+            Save(urp, $"Pipeline {level}.asset");
+            urp.msaaSampleCount = smooth;
+            urp.supportsHDR = rich;
             urp.supportsCameraDepthTexture = urp.supportsCameraOpaqueTexture = false;
-            urp.mainLightShadowmapResolution = 2048;
-            urp.shadowDistance = 75;
-            urp.shadowCascadeCount = 1;
+            urp.mainLightShadowmapResolution = shadowMap;
+            urp.shadowDistance = shadowReach;
+            urp.shadowCascadeCount = cascades;
+            urp.cascade2Split = 0.22f;
+            urp.cascade4Split = new Vector3(0.08f, 0.22f, 0.5f);
             urp.shadowDepthBias = 1;
             urp.shadowNormalBias = 1;
             var more = new SerializedObject(urp);
             more.FindProperty("m_SoftShadowsSupported").boolValue = true;
             more.FindProperty("m_AdditionalLightsRenderingMode").intValue = (int)LightRenderingMode.Disabled;
             more.ApplyModifiedPropertiesWithoutUndo();
-            GraphicsSettings.defaultRenderPipeline = urp;
-            int now = QualitySettings.GetQualityLevel();
-            for (int i = 0; i < QualitySettings.names.Length; i++)
+            return urp;
+        }
+
+        /// <summary>What is laid over the finished picture: glow, richer colour, darker corners, soft shade and the menu's blur.</summary>
+        private static VolumeProfile Effects()
+        {
+            var all = Save(ScriptableObject.CreateInstance<VolumeProfile>(), "Effects.asset");
+            T Add<T>() where T : VolumeComponent
             {
-                QualitySettings.SetQualityLevel(i, false);
-                QualitySettings.renderPipeline = urp;
-                QualitySettings.vSyncCount = 1;
-                QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+                var c = all.Add<T>(true);
+                c.name = typeof(T).Name;
+                AssetDatabase.AddObjectToAsset(c, all);
+                return c;
             }
-            QualitySettings.SetQualityLevel(now, false);
+            var bloom = Add<Bloom>();
+            bloom.threshold.value = 1.05f;
+            bloom.intensity.value = 0.55f;
+            bloom.scatter.value = 0.62f;
+            bloom.clamp.value = 8;
+            var colour = Add<ColorAdjustments>();
+            colour.contrast.value = 7;
+            colour.saturation.value = 9;
+            Add<WhiteBalance>().temperature.value = 5;
+            var corners = Add<Vignette>();
+            corners.color.value = new Color(0.1f, 0.08f, 0.3f);
+            corners.intensity.value = 0.2f;
+            corners.smoothness.value = 0.5f;
+            var blur = Add<DepthOfField>();
+            blur.mode.value = DepthOfFieldMode.Gaussian;
+            blur.gaussianStart.value = 13;
+            blur.gaussianEnd.value = 70;
+            blur.gaussianMaxRadius.value = 1;
+            var shade = Add<ScreenSpaceAmbientOcclusionVolumeOverride>();
+            shade.mode = ScreenSpaceAmbientOcclusionMode.SSAO;
+            shade.quality = ScreenSpaceAmbientOcclusionQuality.Custom;
+            shade.method = ScreenSpaceAmbientOcclusionNoiseMethod.InterleavedGradient;
+            shade.depthSource = ScreenSpaceAmbientOcclusionDepthSource.Depth;
+            shade.normalQuality = ScreenSpaceAmbientOcclusionNormalQuality.Medium;
+            shade.sampleCount = ScreenSpaceAmbientOcclusionSampleCount.Medium;
+            shade.blurQuality = ScreenSpaceAmbientOcclusionBlurQuality.Medium;
+            shade.afterOpaque = shade.downsample = true;
+            shade.intensity = 1.1f;
+            shade.radius = 0.8f;
+            shade.falloffDistance = 140;
+            EditorUtility.SetDirty(all);
+            return all;
         }
 
         // ---- Models and materials ----
@@ -236,10 +326,10 @@ namespace SplitRush.Editing
 
             var sun = new GameObject("Sun", typeof(Light)).GetComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = Flip.Hex("#FFF1D0");
-            sun.intensity = 2.25f;
+            sun.color = Flip.Hex("#FFE9BF");
+            sun.intensity = 2.4f;
             sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.LookRotation(-Flip.Point(48, 78, -34));
+            sun.transform.rotation = Quaternion.LookRotation(-Flip.Point(48, 56, -34));
             RenderSettings.sun = sun;
 
             new GameObject("Look", typeof(Look));
@@ -262,6 +352,8 @@ namespace SplitRush.Editing
             view.puffs = puffs;
             view.cam = cam;
             view.sun = sun;
+            view.effects = new GameObject("Effects").AddComponent<Volume>();
+            view.effects.sharedProfile = Effects();
             view.box = PropMesh("Box");
             view.drop = PropMesh("Drop");
             view.goo = PropMesh("Goo");

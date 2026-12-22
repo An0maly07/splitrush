@@ -27,6 +27,7 @@ namespace SplitRush
         public bool Roaming { get; private set; }
         /// <summary>Smoothed frames a second.</summary>
         public int Fps => Mathf.RoundToInt(1 / frame);
+        public Visuals Visuals { get; private set; }
         public Controls Controls { get; } = new Controls();
 
         /// <summary>The player's fastest race in seconds, or zero.</summary>
@@ -42,6 +43,7 @@ namespace SplitRush
             Driver = Mathf.Clamp(PlayerPrefs.GetInt("driver"), 0, 3);
             Level = (Difficulty)Mathf.Clamp(PlayerPrefs.GetInt("level", 1), 0, 2);
             view.Open(Track);
+            Visuals = new Visuals(view.cam, view.effects);
             hud.Open(this);
             ToMenu();
         }
@@ -148,6 +150,8 @@ namespace SplitRush
                 KeepSmooth(Time.unscaledDeltaTime);
             }
             var shot = Screen == Screens.Menu ? Shot.Garage : Mine.Finished > 0 ? Shot.Finish : Race.Time < -2.1 ? Shot.Intro : Mine.Look ? Shot.Back : Shot.Race;
+            Visuals.Pose(shot == Shot.Garage);
+            hud.Count();
             view.Draw(Race, running ? ahead / (float)Race.Dt : 1, dt, Me, shot);
             if (Screen != Screens.Paused) sounds.Drive(Mine, Race, (float)inputs[Me].Throttle, Screen == Screens.Race && Mine.Finished == 0, dt);
             if (!running) return;
@@ -162,14 +166,13 @@ namespace SplitRush
             hud.Step(dt, wrong > 0.7f);
         }
 
-        /// <summary>On slower machines, draw a little less sharply first, then draw less far.</summary>
+        /// <summary>Lowers the graphics on machines that keep falling behind.</summary>
         private void KeepSmooth(float dt)
         {
             slow = dt > 1 / 48f ? slow + 1 : Mathf.Max(0, slow - 0.7f);
             if (slow < 40) return;
             slow = 0;
-            if (ScalableSharpness.Lower()) return;
-            Look.Detail = 0.6f;
+            Visuals.Lower();
         }
 
         private void On(in GameEvent e)

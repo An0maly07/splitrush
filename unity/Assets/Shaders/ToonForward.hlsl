@@ -67,12 +67,17 @@ half3 Ground(float3 at, float3 up, float3 lie, out float relief)
 
 half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
 {
+    Look s;
+    s.gloss = s.leafy = 0;
     float3 normal = normalize(i.normal);
     if (_Cull < 0.5 && !front) normal = -normal;
     half3 colour = _Color.rgb;
     float relief;
 #if defined(_LAND)
     colour = Ground(i.at, normalize(i.upward), i.lie, relief);
+    // Gusts of wind roll over the meadows.
+    float gust = SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, i.world.xz / 170.0 + _RushTime * float2(0.05, 0.028)).r;
+    colour *= 1.0 + (smoothstep(0.35, 0.75, gust) - 0.4) * 0.22 * saturate(colour.g * 3.0 - colour.r * 3.0 + 0.2);
 #else
     #if defined(_MAP)
     colour *= SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv.xy).rgb;
@@ -85,19 +90,27 @@ half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
     half4 paint = Brush(kind, i.at, float3(0, 1, 0));
     colour *= lerp(1.0, paint.rgb, _Force);
     relief = paint.a / PAINT_SCALE[kind] * _Force * 0.05;
+    s.gloss = _Gloss;
     #else
     int kind = (int)(i.colour.a + 0.5);
     half4 paint = Brush(kind, i.at, i.upward);
     colour *= paint.rgb;
     relief = paint.a / PAINT_SCALE[kind] * 0.05;
+    // Smooth paint shines, mushroom caps a little less. Leaves let the sun through.
+    s.gloss = kind == 0 ? 0.8 : kind == 8 ? 0.45 : kind == 13 ? 0.25 : 0.0;
+    s.leafy = kind == 1 || kind == 2 ? 1.0 : 0.0;
     #endif
 #endif
 #if defined(_BUMPS)
     normal = Emboss(i.world, normal, SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, i.uv.xy).r * 2.2);
 #endif
     normal = Emboss(i.world, normal, relief);
-    half3 lit = Cartoon(colour, normal, i.world, _Receive) + _Emission.rgb;
-    return half4(lerp(lit, Haze(lit, i.uv.z), _Haze), 1);
+    s.colour = colour;
+    s.normal = normal;
+    s.at = i.world;
+    s.receive = _Receive;
+    half3 lit = Cartoon(s) + _Emission.rgb;
+    return half4(lerp(lit, Haze(lit, i.uv.z, i.world), _Haze), 1);
 }
 
 #endif

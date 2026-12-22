@@ -30,10 +30,10 @@ namespace SplitRush
         private Game game;
         private Kit kit;
         private Hints hints;
-        private RectTransform menu, race, racing, paused, results, help, touch, stick, shoutBox;
-        private Image[] driverButtons, levelButtons;
+        private RectTransform menu, race, racing, paused, results, help, graphics, touch, stick, shoutBox;
+        private Image[] driverButtons, levelButtons, qualityButtons, sharpButtons, viewButtons, effectButtons;
         private Image sound, itemRing;
-        private Text motto, best, place, ordinal, lap, time, itemName, coins, shout, caller, hint, wrong, song, verdict, rhyme;
+        private Text motto, best, place, ordinal, lap, time, itemName, coins, shout, caller, hint, wrong, song, counter, effectNote, verdict, rhyme;
         private RawImage item, dropPicture, lines;
         private CanvasGroup callerBox, hintBox;
         private RectTransform back;
@@ -66,6 +66,8 @@ namespace SplitRush
             BuildRace();
             BuildMenu();
             BuildSheets();
+            BuildGraphics();
+            counter = kit.Label(kit.Sheet(transform, "Counter"), "Frames", Kit.BottomLeft, 22, 62, 260, 22, "", 15, Tint.Cream, TextAnchor.MiddleLeft, false, 2.5f);
         }
 
         private void BuildMenu()
@@ -97,8 +99,9 @@ namespace SplitRush
             }
             kit.Button(p, "Race", Kit.TopLeft, 16, -268, 398, 54, "Race Spring Hollow", 25, Tint.Lemon, () => game.Begin(false), true);
             kit.Button(p, "Explore", Kit.TopLeft, 16, -334, 398, 40, "Explore the island", 17, Tint.Cream, () => game.Begin(true));
-            kit.Button(p, "Help", Kit.TopLeft, 16, -380, 196, 38, "How to play", 15, Tint.Cream, () => help.gameObject.SetActive(true));
-            sound = kit.Button(p, "Sound", Kit.TopLeft, 218, -380, 196, 38, "", 15, Tint.Cream, () => { game.sounds.Mute(!game.sounds.Muted); Show(game.Screen); });
+            kit.Button(p, "Help", Kit.TopLeft, 16, -380, 128, 38, "How to play", 15, Tint.Cream, () => help.gameObject.SetActive(true));
+            kit.Button(p, "Graphics", Kit.TopLeft, 151, -380, 128, 38, "Graphics", 15, Tint.Cream, () => graphics.gameObject.SetActive(true));
+            sound = kit.Button(p, "Sound", Kit.TopLeft, 286, -380, 128, 38, "", 15, Tint.Cream, () => { game.sounds.Mute(!game.sounds.Muted); Show(game.Screen); });
             best = kit.Label(menu, "Best", Kit.BottomRight, -28, 20, 400, 28, "", 17, Tint.Cream, TextAnchor.MiddleRight, false, 2.5f);
         }
 
@@ -180,8 +183,9 @@ namespace SplitRush
             var p = kit.Panel(paused, "Panel", Kit.Middle, 0, 0, 440, 250, Tint.Cream, 30).transform;
             kit.Label(p, "Title", Kit.TopLeft, 20, -14, 300, 34, "Paused", 28, Tint.Ink, TextAnchor.MiddleLeft, true);
             kit.Button(p, "Resume", Kit.TopLeft, 16, -58, 398, 56, "Keep racing", 25, Tint.Lemon, () => game.Pause(false), true);
-            kit.Button(p, "Restart", Kit.TopLeft, 16, -130, 195, 46, "Restart", 17, Tint.Cream, () => game.Begin(game.Roaming));
-            kit.Button(p, "Leave", Kit.TopLeft, 219, -130, 195, 46, "Leave", 17, Tint.Cream, () => game.ToMenu());
+            kit.Button(p, "Restart", Kit.TopLeft, 16, -130, 128, 46, "Restart", 17, Tint.Cream, () => game.Begin(game.Roaming));
+            kit.Button(p, "Graphics", Kit.TopLeft, 151, -130, 128, 46, "Graphics", 17, Tint.Cream, () => graphics.gameObject.SetActive(true));
+            kit.Button(p, "Leave", Kit.TopLeft, 286, -130, 128, 46, "Leave", 17, Tint.Cream, () => game.ToMenu());
             song = kit.Label(p, "Song", Kit.TopLeft, 16, -188, 398, 44, "", 14, Tint.Ink, TextAnchor.MiddleCenter);
 
             results = kit.Sheet(transform, "Results");
@@ -209,6 +213,50 @@ namespace SplitRush
             help.gameObject.SetActive(false);
         }
 
+        private void BuildGraphics()
+        {
+            graphics = Dim("Graphics");
+            var p = kit.Panel(graphics, "Panel", Kit.Middle, 0, 0, 600, 420, Tint.Cream, 30).transform;
+            kit.Label(p, "Title", Kit.TopLeft, 22, -16, 400, 34, "Graphics", 28, Tint.Ink, TextAnchor.MiddleLeft, true);
+            Image[] Row(string name, float y, string[] words, Action<int> pick)
+            {
+                const float left = 126, whole = 452, gap = 7;
+                float wide = (whole - gap * (words.Length - 1)) / words.Length;
+                kit.Label(p, name, Kit.TopLeft, 24, y, 100, 44, name, 17, Tint.Ink);
+                return words.Select((w, i) => kit.Button(p, w, Kit.TopLeft, left + i * (wide + gap), y, wide, 44, w, 15, Tint.Cream, () => { pick(i); ShowGraphics(); })).ToArray();
+            }
+            var v = game.Visuals;
+            qualityButtons = Row("Quality", -64, new[] { "Low", "Medium", "High", "Ultra" }, i => v.Pick((Quality)i));
+            sharpButtons = Row("Sharpness", -118, new[] { "Auto", "75%", "100%" }, i => v.Pick((Sharpness)i));
+            viewButtons = Row("See plants", -172, new[] { "Near", "Normal", "Far" }, i => v.Pick((Distance)i));
+            var switches = new Action[] { v.SwitchGlow, v.SwitchShade, v.SwitchBlur, v.SwitchCounter };
+            effectButtons = Row("Extras", -226, new[] { "Glow", "Soft shade", "Menu blur", "Frame rate" }, i => switches[i]());
+            effectNote = kit.Label(p, "Note", Kit.TopLeft, 24, -280, 552, 44, "", 14, Tint.Ink, TextAnchor.MiddleCenter);
+            kit.Button(p, "Close", Kit.Bottom, 0, 18, 240, 54, "Got it", 25, Tint.Lemon, () => graphics.gameObject.SetActive(false), true);
+            graphics.gameObject.SetActive(false);
+            ShowGraphics();
+        }
+
+        private void ShowGraphics()
+        {
+            var v = game.Visuals;
+            void Mark(Image[] row, int picked) { for (int i = 0; i < row.Length; i++) row[i].color = i == picked ? Tint.Teal : Tint.Cream; }
+            Mark(qualityButtons, (int)v.Level);
+            Mark(sharpButtons, (int)v.Sharp);
+            Mark(viewButtons, (int)v.View);
+            bool[] on = { v.Glow && v.Level > Quality.Low, v.Shade && v.Rich, v.Blur && v.Rich, v.Counter };
+            for (int i = 0; i < on.Length; i++) effectButtons[i].color = on[i] ? Tint.Teal : Tint.Cream;
+            effectNote.text = v.Rich ? "Auto sharpness goes down by itself when the game cannot keep up."
+                : v.Level == Quality.Medium ? "Soft shade and menu blur need High or Ultra." : "Glow needs Medium or better. Soft shade and menu blur need High or Ultra.";
+        }
+
+        /// <summary>Call every frame, to keep the frame rate counter going.</summary>
+        public void Count()
+        {
+            counter.enabled = game.Visuals.Counter;
+            if (counter.enabled && Time.frameCount % 20 == 0) counter.text = $"{game.Fps} frames a second at {game.Visuals.Scale * 100:0}%";
+        }
+
         // ---- Showing it ----
 
         public void Show(Screens s)
@@ -218,6 +266,8 @@ namespace SplitRush
             paused.gameObject.SetActive(s == Screens.Paused);
             results.gameObject.SetActive(s == Screens.Results);
             help.gameObject.SetActive(false);
+            graphics.gameObject.SetActive(false);
+            if (s != Screens.Race) ShowGraphics();
             switch (s)
             {
                 case Screens.Menu:
@@ -229,7 +279,7 @@ namespace SplitRush
                     break;
                 case Screens.Paused:
                     string playing = game.sounds.music.Title;
-                    song.text = (playing == "" ? "" : $"Now playing: {playing}\n") + $"Drawing {game.Fps} frames a second at {ScalableSharpness.Now * 100:0}% sharpness";
+                    song.text = (playing == "" ? "" : $"Now playing: {playing}\n") + $"Drawing {game.Fps} frames a second at {game.Visuals.Scale * 100:0}% sharpness";
                     break;
             }
         }
