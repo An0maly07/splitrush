@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp } from '../sim/math';
 import { Clay } from './clay';
 import { Plumage } from './plumage';
+import { kartPart, turnPoint } from './dunekart';
 import { C, SHELLS, Sculpt, furry, varnished, type Surface } from './surfaces';
 
 export type CharacterId = 'pip' | 'grumbleboot' | 'twigtuck' | 'nana';
@@ -30,7 +31,10 @@ export const RACERS: RacerStyle[] = [
   { id: 'udon', character: 'nana', name: 'Auntie Udon', tag: '', main: C.greenLight, dark: C.green, accent: C.lilac, kart: C.cream, kartDark: '#EBDDBB' },
 ];
 
-const LEATHER = '#3A2A24', STEEL = '#9AA0A8', DARK = '#2A2C31', TYRE = '#1E1F22', CHROME = '#E8ECF2', SKIN = '#EFC09A', BRASS = '#D9A441';
+/** Where a driver sits. */
+const SEAT = { y: 0.62, z: -0.2 };
+
+const LEATHER = '#3A2A24', SKIN = '#EFC09A', BRASS = '#D9A441';
 const gloss = varnished();
 /** Coats of fur, by length in metres. */
 const coats = new Map<number, THREE.Material>(), UP = new THREE.Vector3(0, 1, 0);
@@ -76,8 +80,8 @@ export interface RacerModel {
 export function buildRacer(st: RacerStyle): RacerModel {
   const root = new THREE.Group(), body = new THREE.Group(), driver = new THREE.Group();
   root.add(body);
-  body.add(buildKart(st));
-  driver.position.set(0, 0.62, -0.28);
+  body.add(kartPiece(kartPart('body', ...paintwork(st))));
+  driver.position.set(0, SEAT.y, SEAT.z);
   body.add(driver);
   const model: RacerModel = { root, body, driver, heads: [], arms: [], hat: null, neck: null, furs: [], wheels: buildWheels(st, root) };
   ({ pip: pip, grumbleboot: bird, twigtuck: squirrels, nana: nana })[st.character](st, model);
@@ -95,197 +99,33 @@ export function buildRacer(st: RacerStyle): RacerModel {
 const shade = (c: string, k: number) => '#' + new THREE.Color(c).multiplyScalar(k).getHexString();
 const mix = (a: string, b: string, t: number) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString();
 
-// ---- Karts ----
+// ---- The kart ----
 
-/** The shell of the kart, and where its lamps, stripes and number go. */
-function shell(st: RacerStyle) {
-  const c = new Clay().use('paint').soft(0.14), { kart, kartDark } = st;
-  c.box(kart, [0.6, 0.17, 1.2], 0.16, [0, 0.4, 0.02]);
-  for (const k of [-1, 1]) c.box(kart, [0.24, 0.17, 0.42], 0.15, [k * 0.66, 0.5, -0.02], [0, 0, k * 0.12]);
-  if (st.character === 'pip') {
-    // A friendly bubble.
-    c.ball(kart, 0.62, [0, 0.62, 0.92], [1.05, 0.68, 1.05]);
-    c.ball(kart, 0.55, [0, 0.72, -0.92], [1.25, 0.72, 0.62]);
-  } else if (st.character === 'grumbleboot') {
-    // A long old racing car with a proud nose.
-    c.box(kart, [0.34, 0.27, 0.72], 0.22, [0, 0.66, 0.92], [0.06, 0, 0]);
-    c.ball(kart, 0.5, [0, 0.66, -0.95], [0.95, 0.72, 1.05]);
-    for (const k of [-1, 1]) c.soft(0.08).limb(kart, [k * 0.52, 0.62, 1.12], [k * 0.72, 0.62, 0.36], 0.09, 0.12);
-  } else if (st.character === 'twigtuck') {
-    // Wide and sturdy, with room for two.
-    c.box(kart, [0.5, 0.2, 0.46], 0.18, [0, 0.6, 0.98], [0.16, 0, 0]);
-    c.box(kart, [0.66, 0.22, 0.3], 0.16, [0, 0.7, -0.98], [-0.14, 0, 0]);
-  } else {
-    // Low and sharp: much too fast for a grandmother.
-    c.ball(kart, 0.6, [0, 0.52, 1.0], [0.92, 0.5, 1.25]);
-    for (const k of [-1, 1]) {
-      c.soft(0.1).ball(kart, 0.3, [k * 0.44, 0.62, 0.86], [0.8, 0.62, 1.5]);
-      c.ball(kart, 0.34, [k * 0.5, 0.78, -1.12], [0.75, 0.75, 1.3], [0.2, 0, 0]);
-    }
-  }
-  // The seat well.
-  c.use('leather').soft(0.07).box(LEATHER, [0.5, 0.5, 0.5], 0.2, [0, 1.02, -0.14], [0, 0, 0], true);
-  // Lines pressed into the sides.
-  c.use('paint').soft(0.03);
-  for (const k of [-1, 1]) c.limb(kartDark, [k * 0.93, 0.5, -0.34], [k * 0.93, 0.5, 0.3], 0.035, 0.035, true);
-  return c;
+/** Pip's kart keeps the colours the model came with. The others wear their own, to tell them apart. */
+const paintwork = (st: RacerStyle): [string, string] => st.id === 'pip' ? ['#F2862A', '#17A79C'] : [st.accent === st.kart ? st.kartDark : st.accent, st.kart];
+
+function kartPiece(geometry: THREE.BufferGeometry) {
+  const g = new THREE.Group(), m = new THREE.Mesh(geometry, gloss);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  g.add(m);
+  return g;
 }
 
-/** A disc or stripe laid onto the bodywork. */
-const roundel = (c: Clay, p: V3, r: number, way: V3) => {
-  const w = new THREE.Vector3(...way).normalize(), a = new THREE.Vector3(Math.abs(w.y) > 0.8 ? 1 : 0, Math.abs(w.y) > 0.8 ? 0 : 1, 0), u = a.clone().cross(w).normalize(), v = w.clone().cross(u);
-  return (lift: number, k = 1) => c.decal((i, j) => {
-    const t = i * Math.PI * 2, q = j * r * k;
-    return [p[0] + (u.x * Math.cos(t) + v.x * Math.sin(t)) * q - w.x, p[1] + (u.y * Math.cos(t) + v.y * Math.sin(t)) * q - w.y, p[2] + (u.z * Math.cos(t) + v.z * Math.sin(t)) * q - w.z];
-  }, way, 28, 4, lift);
-};
-
-function buildKart(st: RacerStyle) {
-  const s = new Sculpt(), body = shell(st);
-  s.add(body.build(0.05), null);
-  const stripe = (x: number, half: number, z0: number, z1: number, colour: string, lift = 0.005) =>
-    s.use('paint').add(body.decal((u, v) => [x + (u - 0.5) * 2 * half, 2, z0 + (z1 - z0) * v], [0, -1, -0.12], 4, 26, lift), colour);
-  const ballSide = st.character === 'pip' || st.character === 'nana';
-  stripe(0, ballSide ? 0.17 : 0.14, 0.5, 1.5, C.cream);
-  stripe(0, ballSide ? 0.11 : 0.09, 0.5, 1.5, st.accent === st.kart ? st.kartDark : st.accent, 0.008);
-  for (const k of [-1, 1]) {
-    const disc = roundel(body, [k * 0.9, 0.52, -0.02], 0.125, [-k, 0, 0]);
-    s.add(disc(0.006), C.cream).add(disc(0.01, 0.62), st.kartDark);
-  }
-
-  // Gaps between the panels.
-  const seam = (from: [number, number], to: [number, number]) => {
-    const l = Math.hypot(to[0] - from[0], to[1] - from[1]), nx = (to[1] - from[1]) / l, nz = (from[0] - to[0]) / l;
-    s.use('rubber').add(body.decal((u, v) => [from[0] + (to[0] - from[0]) * v + nx * (u - 0.5) * 0.011, 2, from[1] + (to[1] - from[1]) * v + nz * (u - 0.5) * 0.011], [0, -1, 0], 1, 26, 0.003), shade(st.kart, 0.18));
-  };
-  seam([-0.46, 0.52], [0.46, 0.52]);
-  both((k) => { seam([k * 0.3, 0.52], [k * 0.25, 1.4]); seam([k * 0.48, -0.36], [k * 0.8, -0.36]); seam([k * 0.48, 0.32], [k * 0.8, 0.32]); });
-  seam([-0.44, -1.3], [0.44, -1.3]);
-
-  // Chassis: floor, bumpers and side rails.
-  s.use('metal').add(new THREE.BoxGeometry(1.15, 0.07, 2.35), DARK, { p: [0, 0.2, 0] });
-  for (const z of [0.88, -0.96]) s.pill(DARK, 0.055, 1.5, [0, 0.44, z], [0, 0, Math.PI / 2], 12);
-  s.use('chrome');
-  s.tube(CHROME, [[-0.62, 0.34, 1.32], [-0.52, 0.34, 1.66], [0, 0.35, 1.76], [0.52, 0.34, 1.66], [0.62, 0.34, 1.32]], 0.05, 40, 12);
-  s.tube(CHROME, [[-0.4, 0.5, 1.36], [-0.34, 0.52, 1.64], [0, 0.53, 1.71], [0.34, 0.52, 1.64], [0.4, 0.5, 1.36]], 0.036, 36, 10);
-  for (const x of [-0.3, 0.3]) s.pill(CHROME, 0.03, 0.17, [x, 0.43, 1.68], [0, 0, 0], 8);
-  s.tube(CHROME, [[-0.6, 0.36, -1.15], [-0.5, 0.36, -1.42], [0, 0.36, -1.48], [0.5, 0.36, -1.42], [0.6, 0.36, -1.15]], 0.045, 34, 10);
-  for (const k of [-1, 1]) s.tube(CHROME, [[k * 0.6, 0.26, 0.42], [k * 0.94, 0.25, 0.3], [k * 0.98, 0.25, 0], [k * 0.94, 0.25, -0.3], [k * 0.6, 0.26, -0.44]], 0.04, 30, 10);
-
-  // Lamps.
-  const wide = st.character === 'twigtuck' ? 0.36 : st.character === 'nana' ? 0.44 : st.character === 'grumbleboot' ? 0.5 : 0.4;
-  const lamp: V3 = st.character === 'pip' ? [wide, 0.84, 1.3] : st.character === 'grumbleboot' ? [wide, 0.76, 1.22] : st.character === 'twigtuck' ? [wide, 0.74, 1.36] : [wide, 0.66, 1.26];
-  const big = st.character === 'nana' ? 0.13 : 0.17;
-  for (const k of [-1, 1]) {
-    const p: V3 = [k * lamp[0], lamp[1], lamp[2]];
-    s.use('paint').lathe(st.kartDark, [[0.02, -1.5], [0.55, -1.25], [0.95, -0.6], [1.06, 0]], { p, r: [Math.PI / 2, 0, 0], s: big }, 24);
-    s.use('chrome').ring(CHROME, big, big * 0.13, p, [0, 0, 0], 1, 28);
-    s.ball(CHROME, big * 0.9, [p[0], p[1], p[2] - big * 0.25], [1, 1, 0.3], 18);
-    // Fluted glass with the bulb glowing through.
-    s.use('glass').add(new THREE.SphereGeometry(big * 0.93, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.45), (x, y) => {
-      const r = Math.hypot(x, y) / big;
-      return r < 0.3 ? '#FFFBEA' : r > 0.84 ? '#7E878E' : Math.floor(((Math.atan2(y, x) + Math.PI) / Math.PI) * 24 + 0.5) % 2 ? '#E9EDF0' : '#A9B2B9';
-    }, { p });
-    s.use('glass').ball('#D8202A', 0.075, [k * 0.46, 0.62, -1.37], [1.3, 0.8, 0.5], 14);
-    s.use('chrome').ring(CHROME, 0.082, 0.014, [k * 0.46, 0.62, -1.365], [0, 0, 0], [1.3, 0.8, 1], 20);
-  }
-
-  // Seat, wheel and dashboard.
-  const seat = new Clay().use('leather').soft(0.08);
-  const roomy = st.character === 'twigtuck' ? 1.5 : 1;
-  seat.box(LEATHER, [0.36 * roomy, 0.09, 0.34], 0.08, [0, 0.62, -0.28]);
-  seat.box(LEATHER, [0.36 * roomy, 0.36, 0.09], 0.08, [0, 0.98, -0.72], [-0.2, 0, 0]);
-  for (const k of [-1, 1]) seat.limb(LEATHER, [k * 0.36 * roomy, 0.76, -0.1], [k * 0.36 * roomy, 1.02, -0.66], 0.075, 0.08);
-  s.add(seat.build(0.055), null);
-  s.use('leather').tube(st.accent, [[-0.35 * roomy, 0.7, -0.66], [-0.36 * roomy, 1.22, -0.76], [-0.24 * roomy, 1.35, -0.8], [0.24 * roomy, 1.35, -0.8], [0.36 * roomy, 1.22, -0.76], [0.35 * roomy, 0.7, -0.66]], 0.024, 50, 8);
-  s.use('metal').pill(STEEL, 0.035, 0.42, [0, 0.98, 0.74], [-0.95, 0, 0], 12);
-  const at: V3 = [0, 1.12, 0.56], tip: V3 = [WHEEL.tilt, 0, 0];
-  s.use('leather').ring('#26211F', 0.23, 0.034, at, tip, 1, 36);
-  s.use('metal');
-  for (const a of [0.5, 2.64, 4.71]) s.add(new THREE.BoxGeometry(0.2, 0.035, 0.014).translate(0.11, 0, 0).rotateZ(a), STEEL, { p: at, r: tip });
-  s.use('paint').ball(st.accent, 0.055, at, [1, 1, 0.6], 14);
-  s.use('metal').add(new THREE.CylinderGeometry(0.085, 0.085, 0.03, 20).rotateX(Math.PI / 2 - 0.5), DARK, { p: [0, 0.98, 0.62] });
-
-  engine(s, st);
-
-  if (st.character === 'pip') {
-    for (const k of [-1, 1]) for (const [x, z, r] of [[0.36, 1.05, 0.12], [0.3, -1.0, 0.13]] as const) s.use('paint').add(roundel(body, [k * x, 1.4, z], r, [0, -1, 0])(0.006), C.cream);
-  } else if (st.character === 'grumbleboot') {
-    // A grille with upright bars, a mascot and a strap over the bonnet.
-    s.use('chrome').add(new THREE.TorusGeometry(0.2, 0.03, 10, 30), CHROME, { p: [0, 0.68, 1.63], s: [1.05, 1.15, 1] });
-    s.use('metal').add(new THREE.CircleGeometry(0.2, 24), DARK, { p: [0, 0.68, 1.625], s: [1.05, 1.15, 1] });
-    s.use('chrome');
-    for (let i = -3; i <= 3; i++) s.pill(CHROME, 0.011, 0.44 * Math.sqrt(1 - (i / 4.2) ** 2) - 0.02, [i * 0.052, 0.68, 1.645], [0, 0, 0], 6);
-    s.lathe(BRASS, [[0.02, 0], [0.05, 0.01], [0.035, 0.06], [0.05, 0.12], [0.02, 0.19]], { p: [0, 0.96, 1.38] }, 16);
-    s.use('leather').add(body.decal((u, v) => [(u - 0.5) * 1.0, 2, 0.98 + (v - 0.5) * 0.08], [0, -1, 0], 22, 1, 0.014), LEATHER);
-  } else if (st.character === 'twigtuck') {
-    // An acorn cap for a bonnet, and planks along the sides.
-    const cap = new Clay().use('bark').soft(0.05).ball(C.nut, 0.42, [0, 0.82, 1.0], [1.05, 0.52, 1.05], [0.16, 0, 0]);
-    cap.box(C.nut, [1, 0.3, 1], 0.05, [0, 0.52, 0.98], [0.16, 0, 0], true).limb(C.nut, [0, 1.0, 1.04], [0.03, 1.16, 1.12], 0.045, 0.035);
-    s.add(cap.build(0.045), null);
-    s.use('plank');
-    for (const k of [-1, 1]) for (const y of [0.4, 0.57]) s.add(new THREE.BoxGeometry(0.05, 0.15, 0.92), y > 0.5 ? '#B98250' : '#A06C3E', { p: [k * (0.93 + (y - 0.5) * 0.1), y, -0.02], r: [0, 0, k * 0.12] });
-  } else {
-    // A wing at the back, and a basket for the knitting.
-    s.use('paint').add(new THREE.CapsuleGeometry(0.04, 1.35, 6, 14).rotateZ(Math.PI / 2).scale(1, 1, 3.6), st.kartDark, { p: [0, 1.18, -1.36], r: [0.14, 0, 0] });
-    s.use('metal');
-    for (const k of [-1, 1]) {
-      s.add(new THREE.BoxGeometry(0.035, 0.42, 0.14), DARK, { p: [k * 0.46, 0.97, -1.3], r: [0.2, 0, 0] });
-      s.use('paint').add(new THREE.CylinderGeometry(0.15, 0.15, 0.03, 24).rotateZ(Math.PI / 2).scale(1, 0.8, 1.2), C.cream, { p: [k * 0.72, 1.18, -1.36] }).use('metal');
-    }
-  }
-  return part(s);
-}
-
-/** A small engine on show behind the seat, with its exhausts. */
-function engine(s: Sculpt, st: RacerStyle) {
-  s.use('metal').add(new THREE.BoxGeometry(0.5, 0.24, 0.32), DARK, { p: [0, 0.78, -1.1] });
-  for (const k of [-1, 1]) {
-    // Cooling fins.
-    for (let i = 0; i < 6; i++) s.add(new THREE.CylinderGeometry(0.115 - i * 0.004, 0.115 - i * 0.004, 0.016, 18), STEEL, { p: [k * 0.15, 0.92 + i * 0.032, -1.1] });
-    s.add(new THREE.CylinderGeometry(0.075, 0.075, 0.22, 16), DARK, { p: [k * 0.15, 0.98, -1.1] });
-    s.use('chrome').ball(CHROME, 0.075, [k * 0.15, 1.11, -1.1], [1, 0.5, 1], 14);
-    const out = st.character === 'grumbleboot';
-    const metal = out ? BRASS : CHROME;
-    s.tube(metal, [[k * 0.15, 0.9, -1.2], [k * 0.24, 0.84, -1.3], [k * 0.3, 0.74, -1.38], [k * 0.3, 0.74, -1.56]], 0.05, 24, 14);
-    s.lathe(metal, out ? [[0.05, 0], [0.06, 0.1], [0.12, 0.2], [0.14, 0.21], [0.12, 0.19], [0.045, 0.08]] : [[0.066, 0], [0.076, 0.03], [0.076, 0.17], [0.062, 0.18], [0.055, 0.1]], { p: [k * 0.3, 0.74, -1.5], r: [-Math.PI / 2, 0, 0] }, 20);
-    s.use('metal').add(new THREE.CircleGeometry(0.056, 16).rotateY(Math.PI), '#111214', { p: [k * 0.3, 0.74, -1.62] });
-  }
-}
-
-// ---- Wheels ----
+/** The height of a wheel's middle and the sizes view.ts gives a wheel: it puts every pivot at this height and scales it. */
+const AXLE = 0.44, SIZE = { front: 0.92, rear: 1.05 };
 
 function buildWheels(st: RacerStyle, root: THREE.Group) {
-  const geo = () => {
-    const s = new Sculpt(), side = -Math.PI / 2;
-    // Tyre: flat tread, round shoulders, then in to the rim on both sides.
-    const tyre: [number, number][] = [[0.27, -0.2], [0.31, -0.235], [0.39, -0.245], [0.435, -0.22], [0.455, -0.17], [0.458, -0.06], [0.44, -0.05], [0.44, 0.05], [0.458, 0.06], [0.455, 0.17], [0.435, 0.22], [0.39, 0.245], [0.31, 0.235], [0.27, 0.2]];
-    s.use('rubber').lathe(TYRE, tyre, { r: [0, 0, side] }, 40);
-    // Blocks of tread in two rows, set a little askew.
-    const block = new THREE.BoxGeometry(0.115, 0.03, 0.07);
-    for (let i = 0; i < 26; i++) for (const k of [-1, 1]) {
-      const a = ((i + (k > 0 ? 0.5 : 0)) / 26) * Math.PI * 2;
-      s.add(block.clone().rotateY(k * 0.45).translate(k * 0.125, 0.462, 0).rotateX(a), TYRE);
-    }
-    // Rim: a painted dish, five spokes and a chrome nut, the same from both sides.
-    for (const k of [-1, 1]) {
-      const dish: [number, number][] = [[0.29, 0.215], [0.275, 0.225], [0.255, 0.2], [0.24, 0.1], [0.05, 0.08]];
-      s.use('chrome').lathe(CHROME, dish.map(([r, y]) => [r, y] as [number, number]), { r: [0, 0, k * side] }, 36);
-      s.use('paint').ring(st.accent, 0.262, 0.018, [k * 0.212, 0, 0], [0, Math.PI / 2, 0], 1, 36);
-      for (let i = 0; i < 5; i++) s.add(new THREE.BoxGeometry(0.05, 0.2, 0.085).translate(0, 0.155, 0).rotateX((i / 5) * Math.PI * 2).translate(k * 0.165, 0, 0), st.accent);
-      s.ball(st.accent, 0.085, [k * 0.165, 0, 0], [0.7, 1, 1], 18);
-      s.use('chrome').add(new THREE.CylinderGeometry(0.034, 0.04, 0.05, 6).rotateZ(Math.PI / 2), CHROME, { p: [k * 0.235, 0, 0] });
-      s.use('metal').add(new THREE.CylinderGeometry(0.17, 0.17, 0.012, 24).rotateZ(Math.PI / 2), STEEL, { p: [k * 0.1, 0, 0] });
-    }
-    return part(s);
-  };
-  return ([[1, 1], [-1, 1], [1, -1], [-1, -1]] as const).map(([side, end]) => {
-    const pivot = new THREE.Group(), spin = geo();
-    pivot.position.set(side * 0.98, 0.44, end * 0.92 - 0.04);
-    pivot.scale.setScalar(end > 0 ? 0.92 : 1.05);
+  return (['wheel_front_left', 'wheel_front_right', 'wheel_rear_left', 'wheel_rear_right'] as const).map((name, i) => {
+    const front = i < 2, size = front ? SIZE.front : SIZE.rear, [x, y, z] = turnPoint(name);
+    // Shrunk and lifted by as much as the pivot will undo, so each wheel ends up its own size at its own height.
+    const pivot = new THREE.Group(), spin = kartPiece(kartPart(name, ...paintwork(st)).scale(1 / size, 1 / size, 1 / size));
+    spin.position.y = (y - AXLE) / size;
+    pivot.position.set(x, AXLE, z);
+    pivot.scale.setScalar(size);
     pivot.add(spin);
     root.add(pivot);
-    return { pivot, spin, front: end > 0 };
+    return { pivot, spin, front };
   });
 }
 
@@ -306,8 +146,8 @@ function eye(s: Sculpt, p: V3, r: number, iris: string, lid: string, skin: Surfa
   s.use(skin).add(new THREE.SphereGeometry(r * 1.09, 26, 12, 0, Math.PI * 2, 0, Math.PI * open * 0.62).rotateX(-0.32).rotateZ(tilt).applyQuaternion(q).translate(...p), lid);
 }
 
-/** The steering wheel, which sits at the same place in every kart. Measured from the driver's seat. */
-const WHEEL = { at: [0, 0.5, 0.84] as V3, tilt: 0.65, r: 0.23 };
+/** The steering wheel of the kart model, measured from the driver's seat. */
+const WHEEL = { at: [0, 1.08 - SEAT.y, 0.4 - SEAT.z] as V3, tilt: 0.65, r: 0.23 };
 
 interface Arm {
   /** The shoulder, and which side of the wheel it reaches for: 1 or -1. */
