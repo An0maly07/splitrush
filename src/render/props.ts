@@ -140,6 +140,13 @@ export function arrowBoard() {
   return s.build();
 }
 
+/** Striped marker post for the edge of the road. */
+export function post() {
+  const s = new Sculpt().use('paint');
+  for (let i = 0; i < 4; i++) s.add(new THREE.CylinderGeometry(0.2, 0.22, 0.3, 8, 1, true), i % 2 ? C.coral : C.cream, { p: [0, 0.15 + i * 0.3, 0] });
+  return s.add(new THREE.SphereGeometry(0.3, 8, 5), C.lemon, { p: [0, 1.32, 0] }).build();
+}
+
 /** Windmill without its sails. They turn around (0, 15, 3.6). */
 export function mill() {
   const s = new Sculpt().use('brick');

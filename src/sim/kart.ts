@@ -4,11 +4,11 @@ import type { Spot, Track } from './track';
 
 /** Every number that shapes how driving feels lives here. */
 export const TUNE = {
-  topSpeed: 40,
-  accel: 20,
-  brake: 54,
-  coast: 10,
-  reverse: 12,
+  topSpeed: 58,
+  accel: 34,
+  brake: 80,
+  coast: 14,
+  reverse: 15,
   /** How fast the wheels answer the stick, and how fast they straighten. */
   steerIn: 8,
   steerOut: 11,
@@ -16,11 +16,11 @@ export const TUNE = {
   turnFast: 0.98,
   turnBrake: 1.35,
   turnScrub: 0.07,
-  driftMinSpeed: 15,
+  driftMinSpeed: 19,
   driftBase: 0.56,
   driftRange: 0.64,
   driftAngle: 0.4,
-  driftKick: 5,
+  driftKick: 6.5,
   /** The back end whips round as a drift begins, then settles: extra angle and seconds. */
   driftSwing: 0.72,
   driftSwingTime: 1.15,
@@ -29,7 +29,7 @@ export const TUNE = {
   driftBoosts: [0.62, 1.67, 2.63],
   driftPower: 0.78,
   boostTop: 1.32,
-  boostAccel: 78,
+  boostAccel: 125,
   padBoost: 1.0,
   trickBoost: 0.9,
   startBoost: 1.4,
@@ -40,7 +40,7 @@ export const TUNE = {
   gravityUp: 22,
   gravityTop: 18,
   gravityDown: 25,
-  gravityGlide: 12.5,
+  gravityGlide: 17,
   boing: 14.5,
   launch: 11,
   airTurn: 0.5,
@@ -49,7 +49,7 @@ export const TUNE = {
   waterTop: 0.66,
   /** Hills steeper than this are walls, and gentler ones slow or speed you off the road. */
   steep: 0.95,
-  slope: 12,
+  slope: 17,
   radius: 1.15,
 } as const;
 
@@ -326,7 +326,7 @@ export class Kart {
       this.speed = Math.max(0, this.speed - TUNE.brake * (gas > 0.1 ? 0.55 : 1) * brake * dt);
     } else if (this.speed > top) {
       // Bleed extra speed gently after a boost, quickly in grass or goo.
-      const rate = this.slowed ? 34 : this.spot.surface === 'grass' ? 22 : 13;
+      const rate = this.slowed ? 50 : this.spot.surface === 'grass' ? 34 : 19;
       this.speed = Math.max(top, this.speed - rate * dt);
     } else if (boosting) {
       this.speed = Math.min(top, this.speed + TUNE.boostAccel * dt);
@@ -346,7 +346,7 @@ export class Kart {
     if (this.drift !== 0) {
       rate = this.drift * (TUNE.driftBase + TUNE.driftRange * this.steer * this.drift);
     } else {
-      rate = this.steer * lerp(TUNE.turnSlow, TUNE.turnFast, smooth(7, 34, v)) * clamp(v / 4, 0, 1) * Math.sign(this.speed || 1);
+      rate = this.steer * lerp(TUNE.turnSlow, TUNE.turnFast, smooth(9, 48, v)) * clamp(v / 4, 0, 1) * Math.sign(this.speed || 1);
       if (input.brake > 0.1 && this.speed > 5) rate *= TUNE.turnBrake;
     }
     // Boosting keeps the same turning circle, so a boost never throws you wide.
@@ -424,14 +424,14 @@ export class Kart {
       // Small dips keep the wheels down. Ramp lips are big drops, so they launch.
       if (next <= ground || drop < 0.32) {
         this.y = ground;
-        this.vy = clamp(climb, -14, 12);
+        this.vy = clamp(climb, -20, 15);
         return;
       }
       this.leap(this.vy);
     }
     this.air += dt;
     if (next <= ground) {
-      const fall = Math.max(0, clamp(climb, -14, 12) - this.vy);
+      const fall = Math.max(0, clamp(climb, -20, 15) - this.vy);
       this.y = ground;
       this.glide = false;
       if (this.trick) {
@@ -440,7 +440,7 @@ export class Kart {
       }
       if (this.air > 0.3) emit({ type: 'land', kart: this.id, power: fall });
       this.air = 0;
-      this.vy = clamp(climb, -14, 12);
+      this.vy = clamp(climb, -20, 15);
       this.grounded = true;
       return;
     }

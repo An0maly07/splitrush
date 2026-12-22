@@ -1,4 +1,4 @@
-import type { GameEvent } from '../sim/kart';
+import { TUNE as DRIVE, type GameEvent } from '../sim/kart';
 import { clamp } from '../sim/math';
 import type { CharacterId } from '../render/racers';
 
@@ -220,7 +220,7 @@ export class Sound {
       src.start();
       this.skid = { gain: sg, filter: f };
     }
-    const r = clamp(Math.abs(speed) / 40, 0, 1.4);
+    const r = clamp(Math.abs(speed) / DRIVE.topSpeed, 0, 1.4);
     const e = this.engine;
     e.osc.frequency.setTargetAtTime(58 + r * 88 + (boost ? 25 : 0), t, 0.05);
     e.sub.frequency.setTargetAtTime(116 + r * 176 + (boost ? 50 : 0), t, 0.05);

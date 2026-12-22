@@ -154,15 +154,15 @@ export class Track {
       nx: -mp.rx * side, nz: -mp.rz * side, tx: mp.tx, tz: mp.tz, hint: m.i,
     };
     if (wall === 'rail') {
-      if (y > mp.y - 3 && wide < limit + 1.5) {
+      if (y > mp.y - 3 && wide < limit + 2) {
         spot.y += this.rampHeight(m.s, m.l);
         spot.out = Math.max(0, wide - limit);
         spot.off = Math.min(0, spot.off);
         return spot;
       }
     } else if (wall) {
-      const thick = wall === 'log' ? 5 : 3;
-      if (wide > limit && wide < limit + 1.5) spot.out = wide - limit;
+      const thick = wall === 'log' ? 5.5 : 4;
+      if (wide > limit && wide < limit + 2) spot.out = wide - limit;
       else if (wide > limit && wide < limit + thick) {
         spot.out = limit + thick - wide;
         spot.nx *= -1;

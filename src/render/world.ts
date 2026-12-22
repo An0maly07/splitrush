@@ -555,6 +555,18 @@ function roadside(track: Track, group: THREE.Group, rng: Rng) {
   }
   scatter(group, shape.arrowBoard(), wobbly(0.02, 0.05), boards, 420);
 
+  // Posts at an even beat along both edges, which is how you feel your speed.
+  const posts: Spot[] = [];
+  for (let s = 0; s < L; s += 14) {
+    if (track.walled(s) || track.isGap(s)) continue;
+    const p = main.at(s), hint = Math.round(s / main.step);
+    for (const side of [-1, 1]) {
+      const w = (p.hw + 2.3) * side, x = p.x + p.rx * w, z = p.z + p.rz * w;
+      posts.push({ x, y: track.locate(x, z, hint).y - 0.05, z, s: 1.15, r: 0 });
+    }
+  }
+  scatter(group, shape.post(), wobbly(0.06, 0.05), posts, 340, false);
+
   // A cheering crowd by the start, the jumps and the bridges.
   const crowd: Spot[][] = [[], [], []];
   for (const c of [2, 30, ...def.ramps.map((r) => r.s + 16), 706, 1066, def.canyon.land + 40, 2666, 3566, 4500, 5060]) {

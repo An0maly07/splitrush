@@ -9,7 +9,7 @@ import { loadPaint } from './render/toon';
 import { minimapPath } from './render/world';
 import type { Difficulty } from './sim/bots';
 import { ITEMS, ITEM_IDS } from './sim/items';
-import type { GameEvent, Input } from './sim/kart';
+import { TUNE, type GameEvent, type Input } from './sim/kart';
 import { angDiff } from './sim/math';
 import { DT, Race } from './sim/race';
 import { SPRING_HOLLOW, Track } from './sim/track';
@@ -125,6 +125,7 @@ class Game {
   private setPaused(on: boolean) {
     this.show(on ? 'paused' : 'race');
     this.sound.pause(on);
+    if (on) $('rate').textContent = `Drawing ${this.view.fps} frames a second in ${this.view.quality} quality.`;
     if (on) $('resume').focus();
     else (document.activeElement as HTMLElement | null)?.blur();
   }
@@ -331,7 +332,9 @@ class Game {
 
     this.sound.drive(this.screen === 'race' && !me.finished, this.race.time < 0 ? 4 : me.speed, me.boost > 0, me.drift !== 0 && me.grounded, me.tier);
     this.sound.update();
-    $('rush').classList.toggle('on', this.screen === 'race' && me.boost > 0 && !me.finished);
+    const racing = this.screen === 'race' && !me.finished;
+    $('rush').classList.toggle('on', racing && me.boost > 0);
+    $('rush').classList.toggle('wind', racing && me.boost <= 0 && me.speed > TUNE.topSpeed * 0.9);
     if (running) this.hud(dt);
   }
 

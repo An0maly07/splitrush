@@ -146,13 +146,13 @@ export class Race {
 
   private slipstream(k: Kart) {
     let tucked = false;
-    if (k.speed > 25 && k.boost <= 0) {
+    if (k.speed > 36 && k.boost <= 0) {
       const fx = Math.sin(k.dir), fz = Math.cos(k.dir);
       for (const o of this.karts) {
-        if (o === k || o.speed < 22 || Math.abs(o.y - k.y) > 4) continue;
+        if (o === k || o.speed < 32 || Math.abs(o.y - k.y) > 4) continue;
         const dx = o.x - k.x, dz = o.z - k.z;
         const f = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
-        if (f > 3 && f < 19 && side < 1.9) { tucked = true; break; }
+        if (f > 3 && f < 27 && side < 2.1) { tucked = true; break; }
       }
     }
     k.slip = tucked ? k.slip + DT : Math.max(0, k.slip - DT * 2);
@@ -386,7 +386,7 @@ export class Race {
       w.age += DT;
       w.px = w.x; w.pz = w.z;
       const target = this.karts[w.target];
-      w.s = mod(w.s + (w.way > 0 ? SWIRL.speed : -22) * DT, L);
+      w.s = mod(w.s + (w.way > 0 ? SWIRL.speed : -30) * DT, L);
       const close = target && inFront(target.spot.s, w.s, L, 40);
       const aim = w.way < 0 ? w.l : close ? target.spot.l : this.track.line[this.track.main.idx(Math.round(w.s / this.track.main.step))];
       w.l = lerp(w.l, aim, damp(close ? 3.2 : 1.5, DT));

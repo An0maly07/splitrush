@@ -32,5 +32,5 @@ export interface Blast { id: number; owner: number; x: number; y: number; z: num
 
 export const COINS = { max: 10, each: 0.006, drop: 3 };
 export const BLAST = { radius: 18, time: 0.45 };
-export const SWIRL = { speed: 62, life: 7, radius: 2.3 };
-export const JELLY = { radius: 2.2, life: 45, lob: 30, fly: 0.75 };
+export const SWIRL = { speed: 90, life: 7, radius: 2.3 };
+export const JELLY = { radius: 2.2, life: 45, lob: 40, fly: 0.75 };

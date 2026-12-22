@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { BLAST, JELLY } from '../sim/items';
-import type { GameEvent, Kart } from '../sim/kart';
+import { TUNE, type GameEvent, type Kart } from '../sim/kart';
 import { angDiff, clamp, damp, lerp } from '../sim/math';
 import type { Race } from '../sim/race';
 import type { Track } from '../sim/track';
@@ -89,6 +89,9 @@ export class View {
   private camPos = new THREE.Vector3();
   private sky!: THREE.Object3D;
   private slowFrames = 0;
+  /** Share of full sharpness being drawn, and the smoothed frame time. */
+  private sharp = 1;
+  private frameTime = 1 / 60;
   quality: Quality = 'high';
   reducedMotion = false;
 
@@ -160,7 +163,7 @@ export class View {
   resize() {
     const el = this.renderer.domElement;
     const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.quality === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? 1.5 : 2));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.quality === 'low' ? 1 : matchMedia('(pointer: coarse)').matches ? 1.5 : 2) * this.sharp);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.fx.material.uniforms.uScale.value = h * this.renderer.getPixelRatio() * 0.75;
@@ -299,13 +302,28 @@ export class View {
     this.renderer.render(this.scene, this.camera);
   }
 
-  /** Drop to low quality after a sustained spell of slow frames. */
+  /** Smoothed frames per second. */
+  get fps() {
+    return Math.round(1 / this.frameTime);
+  }
+
+  /**
+   * Keeps the game smooth on slower machines. It draws a little less sharply
+   * first, and asks for low quality only when that is not enough.
+   */
   watchSpeed(dt: number) {
+    this.frameTime = lerp(this.frameTime, clamp(dt, 0.001, 0.2), 0.05);
     if (this.quality === 'low') return false;
-    this.slowFrames = dt > 1 / 38 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 0.5);
-    if (this.slowFrames < 110) return false;
+    this.slowFrames = dt > 1 / 48 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 0.7);
+    if (this.slowFrames < 40) return false;
     this.slowFrames = 0;
-    return true;
+    if (this.sharp < 0.62) {
+      this.sharp = 1;
+      return true;
+    }
+    this.sharp *= 0.84;
+    this.resize();
+    return false;
   }
 
   private poseKart(s: Seat, k: Kart, race: Race, alpha: number, dt: number) {
@@ -587,10 +605,10 @@ export class View {
       const t = clamp((race.time + 3.6) / 1.5, 0, 1);
       const e = t * t * (3 - 2 * t);
       const a = seat.yaw + lerp(0.9, Math.PI, e);
-      const d = lerp(17, 8.7, e);
-      want.set(p.x + Math.sin(a) * d, p.y + lerp(8, 4.75, e), p.z + Math.cos(a) * d);
+      const d = lerp(17, 7.8, e);
+      want.set(p.x + Math.sin(a) * d, p.y + lerp(8, 4.1, e), p.z + Math.cos(a) * d);
       look.set(p.x + Math.sin(seat.yaw) * 14 * e, p.y + 1.3, p.z + Math.cos(seat.yaw) * 14 * e);
-      fov = lerp(66, 58, e);
+      fov = lerp(66, 57, e);
       this.camYaw = seat.yaw;
       this.camReady = false;
     } else {
@@ -600,15 +618,16 @@ export class View {
       this.camYaw += angDiff(target, this.camYaw) * damp(4.6, dt);
       const flip = shot === 'back' ? Math.PI : 0;
       const a = this.camYaw + flip;
-      const fast = clamp(k.speed / 40, 0, 1.3);
+      const fast = clamp(k.speed / TUNE.topSpeed, 0, 1.3);
       // Under a boost the kart pulls away from the camera, which then catches up.
       this.reach = lerp(this.reach, (k.boost > 0 ? 1.5 : 0) + (k.glide ? 2.6 : 0), damp(k.boost > 0 ? 5 : 2.2, dt));
-      const d = (8.7 + fast * 0.7 + this.reach) * tall;
-      want.set(p.x - Math.sin(a) * d, p.y + (4.75 + this.reach * 0.3) * tall, p.z - Math.cos(a) * d);
+      const d = (7.8 + fast * 0.5 + this.reach) * tall;
+      want.set(p.x - Math.sin(a) * d, p.y + (4.1 + this.reach * 0.3) * tall, p.z - Math.cos(a) * d);
       // Aim past the kart: horizon a third of the way down, kart a third of the way up.
-      look.set(p.x + Math.sin(a) * 14, lerp(this.camPos.y - 4.75 * tall, p.y, 0.5) + 1.25, p.z + Math.cos(a) * 14);
+      look.set(p.x + Math.sin(a) * 14, lerp(this.camPos.y - 4.1 * tall, p.y, 0.5) + 1.25, p.z + Math.cos(a) * 14);
       if (!this.camReady) look.y = p.y + 1.25;
-      fov = 58 + fast * 3 + (k.boost > 0 ? 7 : 0) + this.kick * 4;
+      // The view widens with speed, so the ground rushes past.
+      fov = 57 + fast * fast * 11 + (k.boost > 0 ? 8 : 0) + this.kick * 4;
     }
 
     if (!this.camReady || shot !== 'race') this.camPos.copy(want);

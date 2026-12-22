@@ -82,14 +82,14 @@ export class Bot {
     const bend = this.bend(me, race);
     this.driftWait -= dt;
     if (!this.drifting) {
-      if (Math.abs(bend) > 1 / 125 && me.speed > 24 && me.grounded && this.driftWait <= 0 && Math.sign(bend) === Math.sign(turn) && Math.abs(turn) > 0.24) {
+      if (Math.abs(bend) > 1 / 125 && me.speed > 32 && me.grounded && this.driftWait <= 0 && Math.sign(bend) === Math.sign(turn) && Math.abs(turn) > 0.24) {
         this.driftWait = 1.2;
         if (this.rng.next() < this.driftSkill) this.drifting = true;
       }
     } else {
       const d = me.drift || Math.sign(turn);
       steer = me.drift === 0 ? d : clamp((d * turn - TUNE.driftBase) / TUNE.driftRange, -1, 1) * d;
-      if (d * turn < 0.02 || (me.tier >= 1 && Math.abs(bend) < 1 / 220) || me.tier === 3 || me.speed < 16) {
+      if (d * turn < 0.02 || (me.tier >= 1 && Math.abs(bend) < 1 / 220) || me.tier === 3 || me.speed < 22) {
         this.drifting = false;
         this.driftWait = 0.7;
       }
@@ -100,14 +100,14 @@ export class Bot {
     const trick = !me.grounded && me.air > 0.18 && !this.drifting && !me.hopping && this.driftSkill > 0.5 && mod(me.id + me.lap, 3) !== 0;
 
     return {
-      steer: this.aim, throttle: 1, brake: Math.abs(err) > 1.4 && me.speed > 12 ? 1 : 0,
+      steer: this.aim, throttle: 1, brake: Math.abs(err) > 1.4 && me.speed > 18 ? 1 : 0,
       drift: this.drifting || trick, item: this.wantsItem(me, race), flip: me.item === 'jelly' && me.place > 3, look: false,
     };
   }
 
   private bend(me: Kart, race: Race) {
     let k = 0;
-    for (let d = 5; d <= 35; d += 5) k += race.track.main.at(mod(me.spot.s + d, race.track.length)).k / 7;
+    for (let d = 5; d <= 47; d += 7) k += race.track.main.at(mod(me.spot.s + d, race.track.length)).k / 7;
     return k;
   }
 

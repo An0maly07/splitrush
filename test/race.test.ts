@@ -54,7 +54,7 @@ describe('race', () => {
     const log = run(race, 315);
     const times = race.karts.map((k) => k.finished);
     const count = (t: string) => log.filter((e) => e.type === t).length;
-    expect(times.every((t) => t > 180 && t < 310)).toBe(true);
+    expect(times.every((t) => t > 140 && t < 240)).toBe(true);
     expect(count('respawn')).toBeLessThan(4);
   });
 

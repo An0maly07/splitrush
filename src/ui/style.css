@@ -112,8 +112,10 @@ body.roam #place, body.roam #laps, body.roam #item { display: none; }
 #rush { position: fixed; inset: -10%; opacity: 0; pointer-events: none; transition: opacity 0.2s;
   background: repeating-conic-gradient(from 0deg, rgba(255, 248, 231, 0.75) 0deg 0.7deg, transparent 0.9deg 5deg, rgba(255, 248, 231, 0.5) 5.2deg 5.6deg, transparent 5.8deg 11deg);
   -webkit-mask: radial-gradient(ellipse, transparent 46%, #000 78%); mask: radial-gradient(ellipse, transparent 46%, #000 78%); }
+#rush.wind { opacity: 0.22; animation: jit 0.16s steps(2) infinite; }
 #rush.on { opacity: 1; animation: jit 0.12s steps(2) infinite; }
 
+#rate { font-size: 13px; opacity: 0.75; margin: 10px 0 0; text-align: center; }
 #touch { display: none; }
 body.touch #touch { display: block; }
 #touch button, #stick { position: absolute; pointer-events: auto; touch-action: none; }
