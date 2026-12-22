@@ -33,7 +33,7 @@ Shader "Split Rush/Bubble"
             {
                 // A thin film: rainbow colours and the sky mirrored at the edge.
                 half3 film = 0.5 + 0.5 * cos(6.2832 * (i.rim.x * 1.4 + i.rim.y * 0.12 + _RushTime * 0.05 + float3(0.0, 0.33, 0.67)));
-                half edge = pow(i.rim.x, 2.5);
+                half edge = pow(saturate(i.rim.x), 2.5);
                 return half4(lerp(half3(0.75, 0.92, 1.0), film, 0.45) * (0.8 + edge * 0.5), 0.06 + edge * 0.8);
             }
             ENDHLSL

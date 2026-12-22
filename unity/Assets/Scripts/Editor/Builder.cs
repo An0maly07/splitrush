@@ -170,6 +170,8 @@ namespace SplitRush.Editing
             urp.shadowNormalBias = 1;
             var more = new SerializedObject(urp);
             more.FindProperty("m_SoftShadowsSupported").boolValue = true;
+            // Soft edges of leaves need a picture with room for transparency.
+            more.FindProperty("m_HDRColorBufferPrecision").intValue = (int)HDRColorBufferPrecision._64Bits;
             more.FindProperty("m_AdditionalLightsRenderingMode").intValue = (int)LightRenderingMode.Disabled;
             more.ApplyModifiedPropertiesWithoutUndo();
             return urp;
@@ -192,6 +194,9 @@ namespace SplitRush.Editing
             bloom.scatter.value = 0.62f;
             bloom.clamp.value = 8;
             Add<Tonemapping>().mode.value = TonemappingMode.Neutral;
+            var film = Add<ColorLookup>();
+            film.texture.value = Save(Film(), "Film.asset");
+            film.contribution.value = 1;
             var corners = Add<Vignette>();
             corners.color.value = Color.black;
             corners.intensity.value = 0.16f;
@@ -207,14 +212,56 @@ namespace SplitRush.Editing
             shade.method = ScreenSpaceAmbientOcclusionNoiseMethod.InterleavedGradient;
             shade.depthSource = ScreenSpaceAmbientOcclusionDepthSource.Depth;
             shade.normalQuality = ScreenSpaceAmbientOcclusionNormalQuality.Medium;
-            shade.sampleCount = ScreenSpaceAmbientOcclusionSampleCount.Medium;
-            shade.blurQuality = ScreenSpaceAmbientOcclusionBlurQuality.Medium;
+            shade.sampleCount = ScreenSpaceAmbientOcclusionSampleCount.High;
+            shade.blurQuality = ScreenSpaceAmbientOcclusionBlurQuality.High;
             shade.afterOpaque = shade.downsample = true;
-            shade.intensity = 1.1f;
-            shade.radius = 0.8f;
+            shade.intensity = 0.6f;
+            shade.radius = 0.5f;
             shade.falloffDistance = 140;
             EditorUtility.SetDirty(all);
             return all;
+        }
+
+        /// <summary>
+        /// Turns Unity's own way of fitting bright light into the picture, which greys everything a little, into the one the
+        /// browser version uses, which keeps colours as they are until close to white. It is a table of 32 shades of each colour.
+        /// </summary>
+        private static Texture2D Film()
+        {
+            const int n = 32;
+            static float Curve(float x) => (x * (0.2f * x + 0.24f * 0.29f) + 0.272f * 0.02f) / (x * (0.2f * x + 0.29f) + 0.272f * 0.3f) - 0.02f / 0.3f;
+            float scale = 1 / Curve(5.3f);
+            var light = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                // Which light Unity shows as this shade.
+                float shown = Mathf.GammaToLinearSpace(i / (n - 1f)), low = 0, high = 5.3f;
+                for (int step = 0; step < 30; step++)
+                {
+                    float middle = (low + high) / 2;
+                    if (Curve(middle * scale) * scale < shown) low = middle;
+                    else high = middle;
+                }
+                light[i] = low;
+            }
+            var t = new Texture2D(n * n, n, TextureFormat.RGB24, false, true) { name = "Film", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            for (int b = 0; b < n; b++)
+                for (int g = 0; g < n; g++)
+                    for (int r = 0; r < n; r++)
+                    {
+                        var c = new Vector3(light[r], light[g], light[b]);
+                        float least = Mathf.Min(c.x, c.y, c.z);
+                        c -= Vector3.one * (least < 0.08f ? least - 6.25f * least * least : 0.04f);
+                        float peak = Mathf.Max(c.x, c.y, c.z);
+                        if (peak > 0.76f)
+                        {
+                            float fit = 1 - 0.24f * 0.24f / (peak - 0.52f), grey = 1 - 1 / (0.15f * (peak - fit) + 1);
+                            c = Vector3.Lerp(c * (fit / peak), Vector3.one * fit, grey);
+                        }
+                        t.SetPixel(b * n + r, g, new Color(Mathf.LinearToGammaSpace(c.x), Mathf.LinearToGammaSpace(c.y), Mathf.LinearToGammaSpace(c.z)));
+                    }
+            t.Apply(false);
+            return t;
         }
 
         // ---- Models and materials ----

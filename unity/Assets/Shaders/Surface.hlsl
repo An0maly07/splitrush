@@ -100,7 +100,7 @@ Skin Wrapped(int kind, float3 p, float3 n)
     float3 w = pow(abs(n), 5.0);
     w /= w.x + w.y + w.z + 1e-5;
     float3 q = p * KINDS_SCALE[kind];
-    int tile = KINDS_TILE[kind];
+    float tile = KINDS_TILE[kind];
     float2 a = float2(q.z, -q.y), b = float2(q.x, q.z), e = float2(q.x, -q.y);
     half4 c = SAMPLE_TEXTURE2D_ARRAY(_RushSkin, sampler_RushSkin, a, tile) * w.x + SAMPLE_TEXTURE2D_ARRAY(_RushSkin, sampler_RushSkin, b, tile) * w.y
         + SAMPLE_TEXTURE2D_ARRAY(_RushSkin, sampler_RushSkin, e, tile) * w.z;

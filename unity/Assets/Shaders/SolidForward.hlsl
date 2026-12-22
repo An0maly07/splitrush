@@ -29,7 +29,7 @@ Varyings Vert(Attributes v)
     Varyings o;
     UNITY_SETUP_INSTANCE_ID(v);
     float strand = 0;
-#if defined(FUR)
+#if defined(FUR) && UNITY_ANY_INSTANCING_ENABLED
     // The same shape again and again, each a little further out and hanging a little lower.
     strand = UNITY_GET_INSTANCE_ID(v) / FUR;
     v.position.xyz += (v.normal + float3(0.0, -0.5, -0.55) * strand) * (strand * v.uv.x * _Coat);

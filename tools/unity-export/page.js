@@ -229,12 +229,12 @@ async function shapes() {
   });
 }
 
-/** What things are made of, as tables for the shaders. */
+/** What things are made of, as tables for the shaders. Never whole numbers: browsers on a Mac read those back as zero. */
 function kinds() {
   const of = SURFACE_NAMES.map((n) => SURFACES[n]), n = of.length;
   const table = (name, f, type = 'half') => `static const ${type} KINDS_${name}[${n}] = { ${of.map(f).join(', ')} };\n`;
   return SURFACE_NAMES.map((name, i) => `#define KIND_${name.toUpperCase()} ${i}\n`).join('')
-    + table('TILE', (s) => TILES.indexOf(s.tile), 'int') + table('SCALE', (s) => s.scale, 'float') + table('FORCE', (s) => s.force) + table('RELIEF', (s) => s.relief)
+    + table('TILE', (s) => TILES.indexOf(s.tile), 'float') + table('SCALE', (s) => s.scale, 'float') + table('FORCE', (s) => s.force) + table('RELIEF', (s) => s.relief)
     + table('ROUGH', (s) => s.rough) + table('METAL', (s) => s.metal ?? 0) + table('COAT', (s) => s.coat ?? 0);
 }
 
