@@ -1,0 +1,92 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections;
+using System.IO;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace SplitRush
+{
+    /// <summary>
+    /// Takes the same pictures every time, to compare looks before and after a change. Started by Shots.cs, in the
+    /// editor only.
+    /// </summary>
+    [DefaultExecutionOrder(10000)]
+    public sealed class Filmer : MonoBehaviour
+    {
+        /// <summary>Pictures from the driver's seat: seconds into the race.</summary>
+        private static readonly (string name, float at)[] Drive = { ("grid", -1), ("start", 4), ("bend", 14), ("bridge", 20), ("fields", 34), ("canyon", 45), ("tunnel", 53), ("village", 68), ("lap", 88) };
+        /// <summary>Pictures from fixed places: where the lens is, and what it looks at, in the race's own axes.</summary>
+        private static readonly (string name, Vector3 from, Vector3 to)[] Views =
+        {
+            ("lake", new Vector3(560, 9, 470), new Vector3(400, 4, 590)), ("sunward", new Vector3(20, 9, -40), new Vector3(150, 60, -130)),
+            ("wood", new Vector3(546.7f + 16, 18, -621.7f + 16), new Vector3(546.7f, 18, -621.7f)), ("island", new Vector3(-120, 190, -520), new Vector3(560, 20, 260)),
+        };
+
+        public string folder;
+        public Action done;
+        private RaceView view;
+        private string pending;
+        private (Vector3 from, Vector3 to)? fixedView;
+
+        private IEnumerator Start()
+        {
+            Directory.CreateDirectory(folder);
+            Time.captureDeltaTime = 1 / 30f;
+            UnityEngine.Random.InitState(5);
+            var game = FindAnyObjectByType<Game>();
+            view = game.view;
+            view.cam.aspect = 16 / 9f;
+            for (int i = 0; i < 40; i++) yield return null;
+            yield return Shoot("menu");
+            game.Begin(false);
+            game.Race.Autopilot(0);
+            foreach (var (name, at) in Drive)
+            {
+                while (game.Race.Time < at) yield return null;
+                yield return Shoot(name);
+            }
+            foreach (var (name, from, to) in Views)
+            {
+                fixedView = (from, to);
+                yield return Shoot(name);
+            }
+            Time.captureDeltaTime = 0;
+            done();
+        }
+
+        private IEnumerator Shoot(string name)
+        {
+            pending = name;
+            while (pending != null) yield return null;
+        }
+
+        /// <summary>Runs last, once everything has been handed over to be drawn this frame.</summary>
+        private void LateUpdate()
+        {
+            if (pending == null) return;
+            if (fixedView is var (from, to))
+            {
+                view.cam.transform.position = Flip.Point(from);
+                view.cam.transform.LookAt(Flip.Point(to));
+                Look.Share(view.cam.transform.position);
+            }
+            var picture = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            RenderPipeline.SubmitRenderRequest(view.cam, new UniversalRenderPipeline.SingleCameraRequest { destination = picture });
+            var before = RenderTexture.active;
+            RenderTexture.active = picture;
+            var copy = new Texture2D(picture.width, picture.height, TextureFormat.RGB24, false);
+            copy.ReadPixels(new Rect(0, 0, picture.width, picture.height), 0, 0);
+            RenderTexture.active = before;
+            File.WriteAllBytes(Path.Combine(folder, pending + ".jpg"), copy.EncodeToJPG(88));
+            Debug.Log($"Split Rush: took {pending} in {clock.ElapsedMilliseconds} ms");
+            Destroy(copy);
+            picture.Release();
+            Destroy(picture);
+            pending = null;
+        }
+    }
+}
+#endif

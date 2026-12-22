@@ -19,7 +19,8 @@ namespace SplitRush.Editing
     public static class Builder
     {
         public const string Out = "Assets/Generated";
-        private const string ScenePath = Out + "/SpringHollow.unity", Art = "Assets/Art/", WebOut = "Builds/Web";
+        public const string ScenePath = Out + "/SpringHollow.unity";
+        private const string Art = "Assets/Art/", WebOut = "Builds/Web";
         /// <summary>Surfaces in Paint.bytes, from the top.</summary>
         private static readonly string[] Surfaces = { "paint", "grass", "leaf", "bark", "fur", "knit", "feather", "brick", "cap", "rock", "plank", "asphalt", "sand", "rubber" };
         /// <summary>The small plants around the camera: copies, metres across, smallest, largest, patchiness.</summary>
