@@ -5,7 +5,7 @@ import './ui/style.css';
 import { Sound } from './audio/sound';
 import { RACERS, type RacerStyle } from './render/racers';
 import { View, type Shot } from './render/view';
-import { loadPaint } from './render/toon';
+import { loadSurfaces } from './render/surfaces';
 import { minimapPath } from './render/world';
 import { ITEMS, ITEM_IDS } from './sim/items';
 import { POWERS, TUNE, type GameEvent, type Input, type Power } from './sim/kart';
@@ -490,7 +490,7 @@ async function boot() {
   // Let the loading screen paint before the heavy work.
   await new Promise((r) => setTimeout(r, 40));
   try {
-    await loadPaint(8);
+    await loadSurfaces(8);
     const game = new Game();
     if (import.meta.env.DEV) Object.assign(window, { rushGame: game });
   } catch (err) {

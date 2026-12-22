@@ -1,7 +1,7 @@
 # Credits
 
 Every outside asset in Split Rush, with its source and licence.
-Characters, karts, the track, props and textures are all made in code for this project.
+Characters, karts, the track and props are all made in code for this project, and so are the textures not listed below. `tools/textures.py` makes them.
 All sounds and songs are CC0 or public domain, so no credit is required. We give it anyway. `tools/sounds.py` lists every file used and how it was edited.
 
 | Asset | Used for | Source | Licence |
@@ -9,6 +9,7 @@ All sounds and songs are CC0 or public domain, so no credit is required. We give
 | Lilita One | Titles and big numbers | [Google Fonts](https://fonts.google.com/specimen/Lilita+One), via `@fontsource/lilita-one` | SIL Open Font License 1.1 |
 | Nunito | All other text | [Google Fonts](https://fonts.google.com/specimen/Nunito), via `@fontsource/nunito` | SIL Open Font License 1.1 |
 | Three.js | 3D drawing | [threejs.org](https://threejs.org) | MIT |
+| Leafy Grass, Forest Leaves 03, Bark Brown 02, Grey Roof Tiles 02, Brick Wall 10, Rock Face 03, Wood Planks, Asphalt 04, Sand 01, Brown Mud Dry | Ground, trees, roofs, walls and wood, recoloured | [Poly Haven](https://polyhaven.com/textures) | CC0 1.0 |
 | Six racing engine loops | The karts' engines | [Racing car engine sound loops](https://opengameart.org/content/racing-car-engine-sound-loops) on OpenGameArt, via the [zuujis-cc0 copy](https://github.com/zuujis-cc0/opengameart-sound-effect-11) | CC0 1.0 |
 | Impact Sounds, Interface Sounds, Music Jingles | Bumps, landings, menus, fanfares | [Kenney](https://kenney.nl/assets) | CC0 1.0 |
 | Slide Whistle, Organic Wooshes | Tricks, falls, twirls | Ben Burnes ([Abstraction](https://abstractionmusic.com)), in the [Free SFX Library](https://github.com/Robj1925/free-sfx-library) | CC0 1.0 |

@@ -4,7 +4,8 @@ import { Rng, clamp, mod, smooth } from '../sim/math';
 import { BOING_RADIUS, PAD_HALF, PAD_LEN, type Track } from '../sim/track';
 import { Meadow } from './meadow';
 import * as shape from './props';
-import { C, Sculpt, canvasTexture, ground, landMaterial, maps, toon, uniforms, waterMaterial, wobbly } from './toon';
+import { skyMaterial } from './sky';
+import { C, Sculpt, canvasTexture, ground, landMaterial, leafShadow, maps, solid, uniforms, waterMaterial, wobbly } from './surfaces';
 
 export interface World {
   group: THREE.Group;
@@ -33,7 +34,7 @@ export function buildWorld(track: Track): World {
   const meadow = new Meadow(track, group);
   const boings = trampolines(track, group);
   const balloons = arch(track, group);
-  sky(group, rng, track);
+  sky(group, rng);
   const culled = group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && !!o.userData.reach);
   const lift = balloons.map((b) => b.position.y);
   return {
@@ -118,10 +119,10 @@ function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
   const parts: THREE.Mesh[] = [];
   const add = (g: THREE.BufferGeometry, m: THREE.Material) => parts.push(new THREE.Mesh(g, m));
 
-  const road = ground({ map: maps.road, bumpMap: maps.roadBumps, bumpScale: 2.2 }, 'asphalt', 0.5);
-  const planks = ground({ color: '#E3A66B' }, 'plank', 1);
+  const road = ground({ map: maps.road, bumpMap: maps.roadHeights, bumpScale: 1.5 }, 'asphalt', 0.5);
+  const planks = ground({ color: '#A98058' }, 'plank', 1);
   const kerb = ground({ map: maps.kerb }, 'paint', 0.8);
-  const cliff = ground({ color: '#C98F6C' }, 'rock', 1);
+  const cliff = ground({ color: '#8F8375' }, 'rock', 1);
 
   // The road in stretches: broken by the canyon, and wooden on the bridges.
   const cuts: { from: number; to: number; wood: boolean }[] = [];
@@ -180,19 +181,30 @@ function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
     add(strip([0, -3, -9, -18].map((drop, i) => across(track, s + (i ? 0.2 * way : 0) - i * way * 0.5, line, drop - (i ? 0 : 0.03), 10).map((q) => (i ? { ...q, y: p.y + drop } : q)))), cliff);
   }
 
-  // Boost pads scroll forward. Ramps get chunky arrows.
-  const padTex = canvasTexture(256, 256, (c) => {
-    const g = c.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#58BE68'); g.addColorStop(1, '#7FE08A');
-    c.fillStyle = g; c.fillRect(0, 0, 256, 256);
-    c.lineJoin = c.lineCap = 'round';
-    for (const [col, w, dy] of [['#3E9C50', 62, 8], [C.cream, 48, 0]] as const) {
-      c.strokeStyle = col; c.lineWidth = w;
-      c.beginPath(); c.moveTo(44, 176 + dy); c.lineTo(128, 84 + dy); c.lineTo(212, 176 + dy); c.stroke();
+  // Scuffs and scratches where the tyres run.
+  const worn = (c: CanvasRenderingContext2D, w: number, h: number, under: string) => {
+    const rng = new Rng(77);
+    for (let i = 0; i < w; i++) {
+      c.globalAlpha = rng.range(0.1, 0.55); c.fillStyle = under;
+      c.fillRect(rng.range(0, w), rng.range(0, h), rng.range(0.6, 2.2), rng.range(4, 46));
     }
+    c.globalAlpha = 1;
+  };
+  const chevron = (c: CanvasRenderingContext2D, x: number, y: number, r: number, thick: number) => {
+    c.beginPath(); c.moveTo(x - r, y + r * 0.8); c.lineTo(x, y - r * 0.2); c.lineTo(x + r, y + r * 0.8);
+    c.lineTo(x + r, y + r * 0.8 - thick); c.lineTo(x, y - r * 0.2 - thick); c.lineTo(x - r, y + r * 0.8 - thick); c.closePath(); c.fill();
+  };
+  // Boost pads: a dark panel with rows of lamps that run forward.
+  const padTex = canvasTexture(256, 256, (c) => {
+    c.fillStyle = '#0B1512'; c.fillRect(0, 0, 256, 256);
+    c.shadowColor = '#2BFF7A'; c.shadowBlur = 26;
+    for (const y of [70, 198]) { c.fillStyle = '#35F07E'; chevron(c, 128, y, 104, 46); c.fillStyle = '#C9FFD9'; chevron(c, 128, y - 14, 96, 14); }
+    // The grid of the glass over the lamps.
+    c.shadowBlur = 0; c.fillStyle = 'rgba(4,14,10,.5)';
+    for (let i = 0; i < 256; i += 16) { c.fillRect(i, 0, 2.5, 256); c.fillRect(0, i, 256, 2.5); }
   });
-  const padMat = ground({ map: padTex, emissive: C.green, emissiveIntensity: 0.28 }, 'paint', 1);
-  const rim = ground({ color: C.ink }, 'paint', 1);
+  const padMat = ground({ map: padTex, emissive: '#FFFFFF', emissiveMap: padTex, emissiveIntensity: 1.1 }, 'glass', 1);
+  const rim = ground({ color: '#8C9096' }, 'metal', 1);
   const decal = (s0: number, len: number, l: number, half: number, tile: number, lift: number) => {
     const rows: P[][] = [];
     for (let d = 0; d <= len + 0.001; d += len / 10) {
@@ -206,23 +218,24 @@ function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
     add(decal(p.s - 0.3, PAD_LEN + 0.6, p.l, PAD_HALF + 0.3, 4, 0.05), rim);
     add(decal(p.s, PAD_LEN, p.l, PAD_HALF, 4, 0.09), padMat);
   }
-  const arrows = (bg: string, fg: string, shade: string) => canvasTexture(512, 256, (c) => {
-    c.fillStyle = bg; c.fillRect(0, 0, 512, 256);
-    c.lineJoin = 'round';
-    for (let i = 0; i < 4; i++) for (const [col, dy] of [[shade, 9], [fg, 0]] as const) {
-      c.fillStyle = c.strokeStyle = col; c.lineWidth = 18;
-      c.beginPath(); c.moveTo(i * 128 + 26, 214 + dy); c.lineTo(i * 128 + 64, 66 + dy); c.lineTo(i * 128 + 102, 214 + dy); c.closePath(); c.fill(); c.stroke();
-    }
+  // Ramps are timber with painted chevrons, worn down to the wood.
+  const arrows = (paint: string) => canvasTexture(1024, 512, (c) => {
+    c.fillStyle = '#A98058'; c.fillRect(0, 0, 1024, 512);
+    c.fillStyle = paint;
+    c.save(); c.scale(1, 2);
+    for (let i = 0; i < 4; i++) chevron(c, i * 256 + 128, 132, 100, 80);
+    c.restore();
+    worn(c, 1024, 512, '#8A6543');
   });
-  const ramp = ground({ map: arrows(C.tangerine, C.lemon, '#DE7F28') }, 'plank', 0.75);
-  const big = ground({ map: arrows('#58BE68', C.cream, '#3E9C50'), emissive: C.green, emissiveIntensity: 0.15 }, 'plank', 0.75);
+  const ramp = ground({ map: arrows('#E8641B') }, 'plank', 0.9);
+  const big = ground({ map: arrows('#2F9E55') }, 'plank', 0.9);
   for (const [r, mat] of [...def.ramps.map((r) => [r, ramp] as const), [def.canyon, big] as const]) {
     const hw = main.at(r.s).hw;
     add(decal(r.s, r.len, 0, hw - 0.2, 5.5, 0.06), mat);
     const tip = main.at(r.s + r.len);
-    const pole = new Sculpt().pill(C.coral, 0.32, hw * 2 - 0.6, [0, 0, 0], [0, 0, Math.PI / 2]);
-    for (let i = -4; i <= 4; i++) pole.ring(C.cream, 0.33, 0.07, [i * hw * 0.22, 0, 0], [0, Math.PI / 2, 0], 1, 12);
-    const m = new THREE.Mesh(pole.build(), toon());
+    const pole = new Sculpt().use('metal').pill('#8C9096', 0.26, hw * 2 - 0.6, [0, 0, 0], [0, 0, Math.PI / 2]);
+    for (let i = -4; i <= 4; i++) pole.ring('#B5301F', 0.26, 0.05, [i * hw * 0.22, 0, 0], [0, Math.PI / 2, 0], 1, 14);
+    const m = new THREE.Mesh(pole.build(), solid());
     m.position.set(tip.x, tip.y + r.h, tip.z);
     m.rotation.y = Math.atan2(tip.tx, tip.tz);
     m.castShadow = true;
@@ -250,7 +263,8 @@ function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
   }
 
   const check = canvasTexture(256, 64, (c) => {
-    for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { c.fillStyle = (i + j) % 2 ? C.ink : C.cream; c.fillRect(i * 16, j * 16, 16, 16); }
+    for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { c.fillStyle = (i + j) % 2 ? '#1B1C20' : '#E9E6DE'; c.fillRect(i * 16, j * 16, 16, 16); }
+    worn(c, 256, 64, '#55565C');
   });
   add(decal(0.01, 4.4, 0, main.at(0).hw - 0.15, 4.4, 0.04), ground({ map: check }, 'asphalt', 0.8));
 
@@ -260,9 +274,9 @@ function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
 
 function bridges(track: Track, group: THREE.Group) {
   const { main, def } = track;
-  const rail = toon();
-  const post = new Sculpt().use('bark').lathe(C.nut, [[0.32, -1.4], [0.27, 0.4], [0.3, 1.5], [0.02, 1.55]], {}, 10).use('paint').ball(C.coral, 0.34, [0, 1.75, 0], 1, 10).build();
-  const balloon = (c: string) => new Sculpt().pill(C.cream, 0.04, 4.6, [0, 4.2, 0], [0, 0, 0.06], 5).ball(c, 1.25, [-0.2, 7.7, 0], [1, 1.16, 1], 16).ball(C.cream, 0.22, [-0.65, 8.3, 0.85], [1, 1.4, 0.5], 8).build();
+  const rail = solid();
+  const post = new Sculpt().use('plank').lathe('#7A5638', [[0.24, -1.4], [0.22, 0.4], [0.22, 1.5], [0.17, 1.58], [0.02, 1.6]], {}, 14).use('metal').lathe('#3A3D44', [[0.235, 1.12], [0.24, 1.13], [0.24, 1.27], [0.235, 1.28]], {}, 14).build();
+  const balloon = (c: string) => new Sculpt().pill('#D9D4C8', 0.02, 4.6, [0, 4.2, 0], [0, 0, 0.06], 5).use('latex').lathe(c, [[0.02, -1.62], [0.13, -1.6], [0.06, -1.45], [0.3, -1.28], [0.8, -0.85], [1.16, -0.2], [1.25, 0.35], [1.12, 0.9], [0.7, 1.34], [0.02, 1.5]], { p: [-0.2, 7.7, 0] }, 24).build();
   for (const b of def.bridges) {
     const posts: Spot[] = [], lifts: Spot[][] = [[], [], []];
     for (const side of [-1, 1]) {
@@ -277,15 +291,15 @@ function bridges(track: Track, group: THREE.Group) {
         ropes[0].push([x, p.y + 1.35, z], [q.x + q.rx * v, q.y + 1.05, q.z + q.rz * v]);
         ropes[1].push([x, p.y + 0.7, z], [q.x + q.rx * v, q.y + 0.45, q.z + q.rz * v]);
       }
-      const m = new THREE.Mesh(new Sculpt().use('knit').tube(C.lemon, ropes[0], 0.13, ropes[0].length * 2, 6).tube(C.lemon, ropes[1], 0.1, ropes[1].length * 2, 6).build(), rail);
+      const m = new THREE.Mesh(new Sculpt().use('knit').tube('#C9B58A', ropes[0], 0.08, ropes[0].length * 3, 7).tube('#C9B58A', ropes[1], 0.065, ropes[1].length * 3, 7).build(), rail);
       m.castShadow = true;
       group.add(m);
     }
     scatter(group, post, wobbly(0, 0), posts, 320);
     [C.coral, C.teal, C.lilac].forEach((c, i) => scatter(group, balloon(c), wobbly(0.004, 0), lifts[i], 420));
 
-    // Twisted candy-stripe legs, kept clear of the road below.
-    const legs = new Sculpt().use('bark');
+    // Timber legs, kept clear of the road below.
+    const legs = new Sculpt().use('plank');
     for (let s = b.from + 8; s < b.to; s += 26) {
       const p = main.at(s);
       for (const side of [-1, 1]) {
@@ -294,10 +308,10 @@ function bridges(track: Track, group: THREE.Group) {
         const foot = track.land.height(x, z) - 2;
         if (blocked || p.y - foot < 3) continue;
         const h = p.y - 1 - foot;
-        legs.add(new THREE.CylinderGeometry(1.5, 1.15, h, 14, Math.ceil(h / 0.7)), (lx, ly, lz) => (Math.sin(Math.atan2(lz, lx) * 2 + ly * 1.1) > 0 ? C.cream : C.tangerine), { p: [x, foot + h / 2, z] });
+        legs.add(new THREE.CylinderGeometry(1.5, 1.15, h, 14, Math.ceil(h / 0.7)), (_x, ly) => (ly > h / 2 - 1.2 ? '#6B4A30' : '#84603F'), { p: [x, foot + h / 2, z] });
       }
     }
-    const m = new THREE.Mesh(legs.build(), toon());
+    const m = new THREE.Mesh(legs.build(), solid());
     m.castShadow = m.receiveShadow = true;
     group.add(m);
   }
@@ -330,8 +344,8 @@ function tunnel(track: Track, group: THREE.Group) {
       return { x: p.x + p.rx * Math.cos(a) * R, y: p.y + Math.sin(a) * R * 0.74 - 0.6, z: p.z + p.rz * Math.cos(a) * R, u: 0, v: 0 };
     })).map((r) => (way > 0 ? r : r.reverse())));
   };
-  s.use('bark').add(shell(3.4, 0.55, false), '#A8683C').add(shell(0, 0.3, true), '#D79A63');
-  s.use('cap').add(ends(from, 1), '#F3CD94').add(ends(from + Math.floor((to - from) / 3) * 3, -1), '#F3CD94');
+  s.use('bark').add(shell(3.4, 0.55, false), '#7D5F47').add(shell(0, 0.3, true), '#94714F');
+  s.use('cap').add(ends(from, 1), '#C9A777').add(ends(from + Math.floor((to - from) / 3) * 3, -1), '#C9A777');
   // Growth rings stick out as ribs, which also shows how fast you are going.
   for (let d = from + 5, i = 0; d < to - 3; d += 9, i++) {
     const p = track.main.at(d);
@@ -339,9 +353,9 @@ function tunnel(track: Track, group: THREE.Group) {
       const a = (j / 16) * Math.PI * 1.16 - Math.PI * 0.08, R = 20.7;
       return [p.x + p.rx * Math.cos(a) * R, p.y + Math.sin(a) * R * 0.74 - 0.6, p.z + p.rz * Math.cos(a) * R];
     });
-    s.use('knit').tube([C.lemon, C.coral, C.teal][i % 3], arc, 0.42, 40, 8);
+    s.use('metal').tube('#55585F', arc, 0.3, 40, 10);
   }
-  const mat = toon({ side: THREE.DoubleSide, vertexColors: true, emissive: '#8A4A2A', emissiveIntensity: 0.3 });
+  const mat = solid({ side: THREE.DoubleSide, vertexColors: true, emissive: '#8A4A2A', emissiveIntensity: 0.3 });
   const m = new THREE.Mesh(s.build(), mat);
   m.castShadow = m.receiveShadow = true;
   group.add(m);
@@ -357,7 +371,7 @@ function tunnel(track: Track, group: THREE.Group) {
       glow.lathe([C.lemon, '#7FE3D8', '#FF9FB0'][(i + (side > 0 ? 1 : 0)) % 3], [[0.02, 0.95], [0.6, 0.9], [0.84, 0.98], [0.82, 1.18], [0.68, 1.42], [0.42, 1.61], [0.02, 1.7]], { p: [x, p.y - 0.2, z], s: k }, 14);
     }
   }
-  group.add(new THREE.Mesh(glow.build(), toon({ vertexColors: true, emissive: '#FFE9A8', emissiveIntensity: 0.55 })));
+  group.add(new THREE.Mesh(glow.build(), solid({ vertexColors: true, emissive: '#FFE9A8', emissiveIntensity: 0.55 })));
 }
 
 /** Lakes, the river at the bottom of the canyon, and the fall where it leaves the island. */
@@ -396,9 +410,9 @@ function water(track: Track, group: THREE.Group) {
 /** Bouncy mushrooms sunk into the road and out in the fields. */
 function trampolines(track: Track, group: THREE.Group) {
   const cap = new Sculpt().use('cap').lathe(C.lemon, [[BOING_RADIUS, 0], [BOING_RADIUS + 0.1, 0.2], [2.1, 0.66], [1.1, 0.92], [0.02, 1.0]], {}, 30);
-  cap.ring(C.coral, BOING_RADIUS, 0.24, [0, 0.14, 0], [Math.PI / 2, 0, 0], 1, 34);
+  cap.use('rubber').ring('#2A2B30', BOING_RADIUS, 0.24, [0, 0.14, 0], [Math.PI / 2, 0, 0], 1, 40).use('cap');
   for (let i = 0; i < 7; i++) cap.ball(C.coral, i ? 0.4 : 0.6, i ? [Math.cos(i * 1.047) * 1.6, 0.8, Math.sin(i * 1.047) * 1.6] : [0, 1, 0], [1, 0.3, 1], 12);
-  const geo = cap.build(), mat = toon();
+  const geo = cap.build(), mat = solid();
   return track.boings.map((p) => {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(p.x, p.y, p.z);
@@ -476,6 +490,7 @@ function scatter(group: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Mater
     });
     m.castShadow = shadow;
     m.receiveShadow = shadow;
+    m.customDepthMaterial = leafShadow;
     m.computeBoundingSphere();
     m.userData.reach = Math.max(0, reach);
     group.add(m);
@@ -492,17 +507,19 @@ function plants(track: Track, group: THREE.Group) {
     scatter(group, close, wobbly(sway, bounce, [0, near]), spots, near);
     scatter(group, simple, wobbly(0, 0, [near, 1e6]), spots, -1, false);
   };
-  both(pick('spiral'), shape.spiralTree(C.green, C.greenLight), shape.farSpiral(C.green, C.greenLight), 0.004, 0.05);
-  both(pick('teal'), shape.spiralTree(C.teal, '#7FE3D8'), shape.farSpiral(C.teal, '#7FE3D8'), 0.004, 0.05);
-  both(pick('pink'), shape.puffTree('#FF9FB0', '#FFC2CB'), shape.farPuff('#FF9FB0', '#FFC2CB'), 0.004, 0.06);
-  both(pick('gold'), shape.puffTree(C.lemon, '#FFE98A'), shape.farPuff(C.lemon, '#FFE98A'), 0.004, 0.06);
-  ([[C.coral, C.cream], [C.lemon, C.coral], [C.lilac, C.cream]] as const).forEach(([a, b], i) => both(pick('cap', i), shape.mushroom(a, b), shape.farMushroom(a), 0.001, 0.05));
-  ([[C.cream, C.coral, C.teal], [C.cream, C.lilac, C.coral], [C.lemon, C.tangerine, C.lilacDark]] as const).forEach(([a, b, c], i) => both(pick('house', i), shape.tower(a, b, c), shape.farTower(a, b, c), 0.0004, 0, 260));
-  scatter(group, shape.boulder(), toon(), pick('rock'), 500);
+  const forest = (kind: SolidKind, near: (n: number) => THREE.BufferGeometry, far: (n: number) => THREE.BufferGeometry, sway: number, bounce: number) =>
+    [0, 1, 2].forEach((n) => both(pick(kind, n), near(n), far(n), sway, bounce));
+  forest('spiral', (n) => shape.fir('#5E8A3C', 31 + n), () => shape.farFir('#5E8A3C'), 0.0025, 0.02);
+  forest('teal', (n) => shape.fir('#4F8F86', 41 + n), () => shape.farFir('#4F8F86'), 0.0025, 0.02);
+  forest('pink', (n) => shape.broadleaf('#F2A9BE', 'blossom', 51 + n), (n) => shape.broadleaf('#F2A9BE', 'blossom', 51 + n, 0), 0.003, 0.02);
+  forest('gold', (n) => shape.broadleaf(['#7FA83A', '#8DB03C', '#D9A92C'][n], 'spray', 61 + n), (n) => shape.broadleaf(['#7FA83A', '#8DB03C', '#D9A92C'][n], 'spray', 61 + n, 0), 0.003, 0.02);
+  ([['#D3352B', '#FBF3E3'], ['#E0A326', '#FBF3E3'], ['#8E6BB8', '#F5EAF8']] as const).forEach(([a, b], i) => both(pick('cap', i), shape.mushroom(a, b), shape.mushroom(a, b, 0), 0.0005, 0.02));
+  ([['#EFE6D2', '#6B4A32', '#A34B3A'], ['#E3D3B4', '#54402F', '#4C6A7D'], ['#E8C98A', '#5E4430', '#7C4E68']] as const).forEach(([a, b, c], i) => both(pick('house', i), shape.tower(a, b, c), shape.farTower(a, b, c), 0.0004, 0, 260));
+  scatter(group, shape.boulder(), solid(), pick('rock'), 500);
   scatter(group, shape.hay(), wobbly(0, 0.05), pick('hay'), 400);
 
   const one = (geo: THREE.BufferGeometry, s: Spot, size: number) => {
-    const m = new THREE.Mesh(geo, toon());
+    const m = new THREE.Mesh(geo, solid());
     m.position.set(s.x, s.y, s.z);
     m.rotation.y = s.r;
     m.scale.setScalar(size);
@@ -511,7 +528,7 @@ function plants(track: Track, group: THREE.Group) {
     return m;
   };
   for (const s of pick('beacon')) one(shape.beacon(), { ...s, y: s.y + 3 }, 1);
-  const body = shape.mill(), blades = shape.sails(), paint = toon();
+  const body = shape.mill(), blades = shape.sails(), paint = solid();
   return pick('mill').map((s) => {
     const m = one(body, s, 1.35), sail = new THREE.Mesh(blades, paint);
     sail.position.set(0, 15, 3.9);
@@ -534,8 +551,8 @@ function roadside(track: Track, group: THREE.Group, rng: Rng) {
       hedge[n++ % 2].push({ x, y: track.locate(x, z, Math.round(s / main.step)).y - 0.2, z, s: rng.range(1, 1.6), r: rng.range(0, 6.28) });
     }
   }
-  scatter(group, shape.puff(C.greenDark, C.green), wobbly(0.03, 0.22), hedge[0], 400);
-  scatter(group, shape.puff(C.green, C.greenLight), wobbly(0.03, 0.22), hedge[1], 400);
+  scatter(group, shape.puff('#5F8C34', '#7BA63F'), wobbly(0.03, 0.22), hedge[0], 400);
+  scatter(group, shape.puff('#6D9A3A', '#8FB84B'), wobbly(0.03, 0.22), hedge[1], 400);
 
   const boards: Spot[] = [];
   let last = -99;
@@ -601,8 +618,8 @@ function arch(track: Track, group: THREE.Group) {
   const cols = [C.coral, C.lemon, C.teal, C.lilac, C.tangerine];
   const w = p.hw + 2.2, H = 10.5;
   const all: THREE.Mesh[] = [];
-  const mat = toon();
-  const make = (c: string) => new Sculpt().ball(c, 1, [0, 0, 0], [1, 1.12, 1], 16).ball(C.cream, 0.18, [-0.35, 0.5, -0.72], [1, 1.4, 0.5], 8).build();
+  const mat = solid();
+  const make = (c: string) => new Sculpt().use('latex').ball(c, 1, [0, 0, 0], [1, 1.12, 1], 22).build();
   const geos = cols.map(make);
   for (let i = 0; i <= 22; i++) {
     const t = (i / 22) * Math.PI;
@@ -614,13 +631,13 @@ function arch(track: Track, group: THREE.Group) {
     all.push(m);
   }
   const sign = canvasTexture(1024, 224, (c) => {
-    c.fillStyle = C.ink; c.beginPath(); c.roundRect(4, 4, 1016, 216, 90); c.fill();
-    c.fillStyle = C.lemon; c.beginPath(); c.roundRect(20, 20, 984, 184, 78); c.fill();
-    c.fillStyle = C.ink; c.font = '132px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#1C1D22'; c.beginPath(); c.roundRect(4, 4, 1016, 216, 34); c.fill();
+    c.strokeStyle = '#B9BCC2'; c.lineWidth = 6; c.beginPath(); c.roundRect(14, 14, 996, 196, 28); c.stroke();
+    c.fillStyle = '#FFC93A'; c.font = '132px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText('SPLIT RUSH', 512, 120);
   });
   for (const back of [0, Math.PI]) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(13, 2.85), new THREE.MeshBasicMaterial({ map: sign, transparent: true }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(13, 2.85), solid({ map: sign, alphaTest: 0.5, emissive: '#FFFFFF', emissiveMap: sign, emissiveIntensity: 0.35 }));
     m.position.set(0, 7.9, back ? -0.35 : -0.33);
     m.rotation.y = back;
     if (!back) m.position.z = -0.3;
@@ -630,70 +647,42 @@ function arch(track: Track, group: THREE.Group) {
   return all;
 }
 
-function sky(group: THREE.Group, rng: Rng, track: Track) {
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(2500, 24, 16),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
-      vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `varying vec3 p; void main(){
-        vec3 low = vec3(1.0,0.93,0.78), mid = vec3(0.62,0.88,0.96), top = vec3(0.34,0.68,0.93);
-        vec3 c = mix(low, mid, smoothstep(-0.06, 0.2, p.y)); c = mix(c, top, smoothstep(0.2, 0.75, p.y));
-        gl_FragColor = vec4(c, 1.0); }`,
-    }),
-  );
+function sky(group: THREE.Group, rng: Rng) {
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2500, 48, 32), skyMaterial(uniforms));
   dome.name = 'sky';
   dome.renderOrder = -1;
   group.add(dome);
 
-  const cloud = (detail: number) => {
-    const puff = new Sculpt();
-    for (const [x, y, r] of [[0, 0, 1], [1.1, -0.15, 0.75], [-1.15, -0.1, 0.8], [0.45, 0.5, 0.7], [-0.5, 0.45, 0.62], [2, -0.35, 0.45], [-2, -0.35, 0.45]] as const) {
-      puff.add(new THREE.IcosahedronGeometry(1, detail), C.cream, { p: [x, y, 0], s: [r, r * 0.8, r * 0.9] });
-    }
-    return puff.build();
-  };
-  const mat = toon({ vertexColors: true, emissive: '#CFE9F5', emissiveIntensity: 0.35, fog: false });
-  const clouds: Spot[] = [];
-  for (let i = 0; i < 40; i++) {
-    const a = rng.range(0, 6.28), d = rng.range(500, 2100);
-    clouds.push({ x: CENTRE.x + Math.cos(a) * d, y: rng.range(230, 480), z: CENTRE.z + Math.sin(a) * d, s: rng.range(36, 90), r: -a + Math.PI / 2 });
-  }
-  scatter(group, cloud(2), mat, clouds, -1, false);
-  // The soft sea of cloud the island floats on, kept out from under the land.
-  const sea: Spot[] = [], { land } = track;
-  const dry = (x: number, z: number) => x > land.x0 && z > land.z0 && x < land.x0 + land.nx * land.cell && z < land.z0 + land.nz * land.cell && land.read(land.h, x, z) > CLOUD_SEA - 6;
-  for (let i = 0; i < 620; i++) {
-    const a = rng.range(0, 6.28), d = rng.range(560, 2300);
-    const x = CENTRE.x + Math.cos(a) * d, z = CENTRE.z + Math.sin(a) * d, s = rng.range(30, 56) * (1 + d / 1500);
-    if (dry(x, z) || [0, 1, 2, 3, 4, 5, 6, 7].some((k) => dry(x + Math.cos(k * 0.785) * s * 1.7, z + Math.sin(k * 0.785) * s * 1.7))) continue;
-    sea.push({ x, y: CLOUD_SEA + rng.range(-20, -8) - s * 0.2, z, s, r: rng.range(0, 6.28) });
-  }
-  scatter(group, cloud(1), mat, sea, -1, false);
+  // The sea all around.
+  const sea = new THREE.Mesh(new THREE.RingGeometry(1, 5200, 96, 24), waterMaterial(0.12, '#0A3A5A', '#1B7C92'));
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.set(CENTRE.x, CLOUD_SEA, CENTRE.z);
+  group.add(sea);
 
   // Far islands held up by balloons.
   const isle = new Sculpt().use('grass');
-  isle.lathe(C.greenLight, [[0.02, 2.2], [5, 1.8], [9, 0.6], [10, 0]], {}, 22);
-  isle.use('rock').lathe('#C9895C', [[10, 0], [8.6, -2.5], [5, -7], [2.4, -10], [0.02, -12]], {}, 22);
-  isle.use('brick').lathe(C.cream, [[1.4, 1.5], [1.7, 9], [2.0, 9.2]], { r: [0, 0, 0.1] }, 14);
-  isle.lathe(C.coral, [[0.02, 14], [0.8, 11.5], [2.7, 8.8], [0.02, 8.9]], { r: [0, 0, 0.1] }, 14);
+  isle.lathe('#6F9A3A', [[10, 0], [9, 0.6], [5, 1.8], [0.02, 2.2]], {}, 22);
+  isle.use('rock').lathe('#8F8375', [[0.02, -12], [2.4, -10], [5, -7], [8.6, -2.5], [10, 0]], {}, 22);
+  isle.use('plaster').lathe('#EFE6D2', [[1.4, 1.5], [1.7, 9], [2.0, 9.2]], {}, 20);
+  isle.use('shingle').lathe('#A34B3A', [[2.7, 8.8], [0.8, 11.5], [0.02, 14]], {}, 20);
+  isle.use('latex');
   for (const [x, z, c] of [[-6, 2, C.lemon], [6, -2, C.lilac], [4, 5, C.teal]] as const) {
-    isle.pill(C.cream, 0.12, 14, [x, 8, z], [0, 0, 0], 5);
+    isle.pill('#D9D4C8', 0.07, 14, [x, 8, z], [0, 0, 0], 5);
     isle.ball(c, 3.1, [x, 18, z], [1, 1.15, 1], 16);
   }
   const far: Spot[] = [];
   for (const [a, d, y, s] of [[0.3, 1500, 60, 12], [1.2, 1650, 130, 14], [2.2, 1450, 40, 10], [3.1, 1600, 110, 15], [4.0, 1500, 70, 11], [4.9, 1650, 30, 13], [5.7, 1550, 150, 12]] as const) {
     far.push({ x: CENTRE.x + Math.cos(a) * d, y, z: CENTRE.z + Math.sin(a) * d, s, r: a });
   }
-  scatter(group, isle.build(), toon({ vertexColors: true, fog: true }), far, -1, false);
+  scatter(group, isle.build(), solid({ vertexColors: true, fog: true }), far, -1, false);
 
   // Balloon rides drifting high over the fields.
   const ride = (c: string) => {
     const s = new Sculpt().use('knit').ball(c, 7, [0, 16, 0], [1, 1.1, 1], 24);
     for (let i = 0; i < 6; i++) s.ring(C.cream, 7.06, 0.3, [0, 16, 0], [0, (i * Math.PI) / 6, 0], [1, 1.1, 1], 36);
-    s.use('paint').lathe(C.ink, [[3.4, 9.2], [2, 7.2], [1.6, 7]], {}, 16);
+    s.use('leather').lathe('#2A2B30', [[3.4, 9.2], [2, 7.2], [1.6, 7]], {}, 16);
     for (const [x, z] of [[1.3, 1.3], [-1.3, 1.3], [1.3, -1.3], [-1.3, -1.3]]) s.tube(C.ink, [[x, 2.6, z], [x * 1.2, 7.4, z * 1.2]], 0.1, 2, 5);
-    return s.use('plank').lathe(C.nut, [[1.3, 0], [1.9, 0.4], [2.1, 2.6], [0.02, 2.5]], {}, 14).build();
+    return s.use('plank').lathe('#7A5638', [[1.3, 0], [1.9, 0.4], [2.1, 2.6], [0.02, 2.5]], {}, 14).build();
   };
   const rides: Spot[][] = [[], [], []];
   for (let i = 0; i < 21; i++) rides[i % 3].push({ x: rng.range(-150, 1250), y: rng.range(115, 230), z: rng.range(-480, 820), s: rng.range(1, 1.9), r: rng.range(0, 6.28) });
@@ -721,7 +710,7 @@ export function minimapPath(track: Track) {
     if (y < CLOUD_SEA + 4) continue;
     const wet = land.water(x, z, y) !== null, cut = land.read(land.rim, x, z) - y > 14;
     const lit = clamp(1 + (land.read(land.h, x + 10, z + 10) - y) * 0.03, 0.8, 1.15);
-    const [r, g, b] = wet || cut ? [70, 190, 205] : land.read(land.trail, x, z) < 1 ? [246, 205, 130] : [120 * lit, 208 * lit, 128 * lit];
+    const [r, g, b] = wet || cut ? [52, 128, 158] : land.read(land.trail, x, z) < 1 ? [190, 160, 112] : [104 * lit, 146 * lit, 66 * lit];
     img.data.set([r, g, b, 235], (j * N + i) * 4);
   }
   c.putImageData(img, 0, 0);

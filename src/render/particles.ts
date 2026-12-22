@@ -24,18 +24,29 @@ export class Particles {
     g.setAttribute('tint', new THREE.BufferAttribute(this.col, 3));
     g.setAttribute('look', new THREE.BufferAttribute(this.look, 3));
     this.material = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false,
+      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: { uScale: { value: 500 } },
       vertexShader: `attribute vec3 tint; attribute vec3 look; varying vec3 vTint; varying vec3 vLook; uniform float uScale;
         void main(){ vTint = tint; vLook = look; vec4 mv = modelViewMatrix * vec4(position,1.0);
         gl_Position = projectionMatrix * mv; // Puffs shrink away right in front of the lens.
         gl_PointSize = min(look.x * uScale / max(0.5, -mv.z), 160.0) * smoothstep(2.6, 5.5, -mv.z); }`,
       fragmentShader: `varying vec3 vTint; varying vec3 vLook;
-        void main(){ if (vLook.y <= 0.0) discard; vec2 p = gl_PointCoord - 0.5; float r = length(p);
-        float a = atan(p.y, p.x) + vLook.y * 3.0;
-        float edge = vLook.z > 0.5 ? 0.27 + 0.2 * cos(a * 5.0) : 0.48;
-        if (r > edge) discard;
-        gl_FragColor = vec4(mix(vTint, vec3(1.0, 0.97, 0.88), (1.0 - smoothstep(0.0, edge, r)) * 0.55), min(1.0, vLook.y * 2.5));
+        float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p){ vec2 i = floor(p), f = p - i; f *= f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y); }
+        void main(){ if (vLook.y <= 0.0) discard; vec2 p = gl_PointCoord - 0.5; float r = length(p) * 2.0;
+        float life = min(1.0, vLook.y * 2.0);
+        if (vLook.z > 0.5) {
+          // A spark: a white-hot middle with a glow around it.
+          float glow = pow(max(0.0, 1.0 - r), 2.5), core = smoothstep(0.26, 0.08, r);
+          gl_FragColor = vec4((vTint * glow * 1.6 + vec3(core)) * life, core * life * 0.5);
+        } else {
+          // Smoke, dust and spray: soft and lit from above.
+          vec2 q = p * 5.0 + vTint.xy * 17.0 + vLook.y * 0.8;
+          float n = noise(q) * 0.65 + noise(q * 2.3) * 0.35;
+          float a = smoothstep(1.0, 0.15, r + (n - 0.5) * 0.9) * smoothstep(1.0, 0.8, r) * life * 0.5;
+          gl_FragColor = vec4(vTint * (0.86 - p.y * 0.35 + (n - 0.5) * 0.3) * a, a);
+        }
         #include <colorspace_fragment>
         }`,
     });
