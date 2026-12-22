@@ -61,7 +61,7 @@ namespace SplitRush
             {
                 // The camera follows where the kart is going a beat late, so the kart visibly turns and slides on screen.
                 if (!ready) yaw = (float)k.Dir;
-                yaw += (float)M.AngDiff(k.Dir - k.Slide * 0.22, yaw) * Flip.Damp(4.6f, dt);
+                yaw += (float)M.AngDiff(k.Dir - k.Slide * 0.12, yaw) * Flip.Damp(4.6f, dt);
                 float a = yaw + (shot == Shot.Back ? Mathf.PI : 0), fast = Mathf.Clamp((float)(k.Speed / Tune.TopSpeed), 0, 1.3f);
                 // Under a boost the kart pulls away from the camera, which then catches up.
                 reach = Mathf.Lerp(reach, (k.Boost > 0 ? 1.5f : 0) + (k.Glide ? 2.6f : 0), Flip.Damp(k.Boost > 0 ? 5 : 2.2f, dt));

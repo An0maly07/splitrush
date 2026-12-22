@@ -14,7 +14,7 @@ namespace SplitRush
         private const string Help =
             "<b>W</b> or up: accelerate     <b>S</b> or down: brake and reverse\n<b>A D</b> or left and right: steer     <b>Space</b> or Shift: hop and drift\n" +
             "<b>E</b> or X: use item     <b>F</b> or Z: throw it the other way\n<b>Q</b> or C: look behind     <b>R</b>: back to the road\n<b>P</b> or Esc: pause     <b>M</b>: sound on or off\n\n" +
-            "Hold drift while turning. Sparks go teal, tangerine, then lilac. Let go for a bigger boost each time.\n\nTap drift in the air for a trick, and land with a boost.\n\n" +
+            "Hold drift while turning, and it follows the bend. Steer in to cut closer, or out to run wide. Sparks go teal, tangerine, then lilac. Let go for a bigger boost each time.\n\nTap drift in the air for a trick, and land with a boost.\n\n" +
             "Start holding the gas just as the countdown reaches 1.\n\nHorsepower sets how fast everyone goes. At 150 it is quick. At 200, start your drifts early.\n\n" +
             "You can leave the road anywhere. Grass is slow, sandy tracks and lakes are quicker, and a boost ignores all of it.";
 

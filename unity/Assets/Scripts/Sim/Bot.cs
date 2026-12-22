@@ -89,8 +89,8 @@ namespace SplitRush.Sim
             else
             {
                 int d = me.Drift != 0 ? me.Drift : Math.Sign(turn);
-                steer = me.Drift == 0 ? d : M.Clamp((d * turn - Tune.DriftBase) / Tune.DriftRange, -1, 1) * d;
-                if (d * turn < 0.02 || (me.Tier >= 1 && Math.Abs(bend) < 1.0 / 220) || me.Tier == 3 || me.Speed < 22)
+                steer = me.Drift == 0 ? d : M.Clamp((d * turn - me.DriftTurn) / Tune.DriftRange, -1, 1) * d;
+                if (d * turn < 0.02 || (me.Tier >= 1 && Math.Abs(bend) < 1.0 / 220) || me.Speed < 22)
                 {
                     drifting = false;
                     driftWait = 0.7;

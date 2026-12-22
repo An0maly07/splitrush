@@ -10,11 +10,19 @@ namespace SplitRush.Sim
         /// <summary>How fast the wheels answer the stick, and how fast they straighten.</summary>
         public const double SteerIn = 8, SteerOut = 11;
         public const double TurnSlow = 2.3, TurnFast = 0.98, TurnBrake = 1.35, TurnScrub = 0.07;
-        public const double DriftMinSpeed = 19, DriftBase = 0.56, DriftRange = 0.64, DriftAngle = 0.4, DriftKick = 6.5;
-        /// <summary>The back end whips round as a drift begins, then settles: extra angle and seconds.</summary>
-        public const double DriftSwing = 0.72, DriftSwingTime = 1.15;
-        /// <summary>Seconds of charge for each tier, and the boost each one pays out.</summary>
-        public static readonly double[] DriftTiers = { 1.25, 3.2, 5.3 }, DriftBoosts = { 0.62, 1.67, 2.63 };
+        public const double DriftMinSpeed = 19;
+        /// <summary>A drift follows the bend by itself, between these turning rates. Steering tightens or widens it by the range.</summary>
+        public const double DriftLeast = 0.05, DriftMost = 1.8, DriftRange = 0.45;
+        /// <summary>How many seconds ahead it looks for the bend, and how close to the edge of the road it leans back in.</summary>
+        public const double DriftSight = 0.4, DriftRoom = 7;
+        /// <summary>Turning rate of a drift away from the road, where there is no bend to follow.</summary>
+        public const double DriftFree = 0.5;
+        /// <summary>How far the back end hangs out, and a small sideways push as it lets go.</summary>
+        public const double DriftAngle = 0.27, DriftKick = 2;
+        /// <summary>A little extra angle as a drift begins, and for how many seconds.</summary>
+        public const double DriftSwing = 0.14, DriftSwingTime = 0.7;
+        /// <summary>Seconds of charge for each tier, and the boost each one pays out. Short bends give one, long bends all three.</summary>
+        public static readonly double[] DriftTiers = { 0.7, 1.5, 2.5 }, DriftBoosts = { 0.5, 1, 1.7 };
         public const double DriftPower = 0.78, BoostTop = 1.32, BoostAccel = 125;
         public const double PadBoost = 1.0, TrickBoost = 0.9, StartBoost = 1.4, SlipBoost = 1.0;
         // A hop is a quick snap. Jumps off ramps hang for about a second.
@@ -94,6 +102,8 @@ namespace SplitRush.Sim
         public int Drift;
         /// <summary>Seconds since this drift began.</summary>
         public double DriftAge;
+        /// <summary>How hard this drift turns by itself, before any steering.</summary>
+        public double DriftTurn;
         public double Charge;
         public int Tier;
         private bool driftHeld;
@@ -177,6 +187,7 @@ namespace SplitRush.Sim
             double easing = steerIn == 0 || Math.Sign(steerIn) != Math.Sign(Steer) ? Tune.SteerOut : Tune.SteerIn;
             Steer = M.Lerp(Steer, steerIn, M.Damp(easing, dt));
 
+            DriftTurn = Follow(track);
             Drifting(dt, input, steerIn, emit);
             Accelerate(dt, input, control);
             Turn(dt, input);
@@ -261,6 +272,21 @@ namespace SplitRush.Sim
             Hopping = false;
         }
 
+        /// <summary>The turning rate that carries a drift round the bend ahead in the lane it is in, but not onto the grass.</summary>
+        private double Follow(Track track)
+        {
+            if (Drift == 0) return 0;
+            if (Spot.Off > 12) return Tune.DriftFree;
+            double v = Math.Min(Speed, Tune.TopSpeed), at = Spot.S + 4 + Speed * Tune.DriftSight;
+            var p = track.Main.At(M.Mod(at, track.Length));
+            double room = p.Hw - Tune.DriftRoom, l = M.Clamp(Spot.L, -room, room);
+            double x = p.X + p.Rx * l - X, z = p.Z + p.Rz * l - Z;
+            double right = -M.AngDiff(M.Atan2(x, z), Dir);
+            // Near the edge it leans back towards the road, even against the stick.
+            double least = Math.Abs(Spot.L) > room ? -Tune.DriftRange : Tune.DriftLeast;
+            return M.Clamp(2 * v * M.Sin(M.Clamp(right, -1.5, 1.5)) / Math.Max(4, M.Hypot(x, z)) * Drift, least, Tune.DriftMost);
+        }
+
         private void Drifting(double dt, in Input input, double steer, Action<GameEvent> emit)
         {
             bool pressed = input.Drift && !driftHeld;
@@ -302,7 +328,8 @@ namespace SplitRush.Sim
             }
             if (!Grounded) return;
             double tight = steer * Drift, onGrass = Spot.Surface == Surface.Road ? 1 : 0.5;
-            Charge += dt * onGrass * (tight > -0.3 ? 1 : 0.6);
+            // Faster karts are through a bend sooner, so they charge sooner too.
+            Charge += dt * Pace * onGrass * (tight > -0.3 ? 1 : 0.6);
             int tier = 0;
             foreach (double t in Tune.DriftTiers) if (Charge >= t) tier++;
             if (tier > Tier)
@@ -357,7 +384,7 @@ namespace SplitRush.Sim
         private void Turn(double dt, in Input input)
         {
             double v = Math.Abs(Speed), rate;
-            if (Drift != 0) rate = Drift * (Tune.DriftBase + Tune.DriftRange * Steer * Drift);
+            if (Drift != 0) rate = Drift * (DriftTurn + Tune.DriftRange * Steer * Drift);
             else
             {
                 rate = Steer * M.Lerp(Tune.TurnSlow, Tune.TurnFast, M.Smooth(9, 48, v)) * M.Clamp(v / 4, 0, 1) * (Speed < 0 ? -1 : 1);

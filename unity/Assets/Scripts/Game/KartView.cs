@@ -67,7 +67,7 @@ namespace SplitRush
             Heading = (float)(k.Pyaw + M.AngDiff(k.Yaw, k.Pyaw) * alpha);
             // The inside wheels lift as a drift begins, with the kart balanced on the outer pair.
             bank = Mathf.Lerp(bank, (float)(k.Drift * k.Swing), Flip.Damp(14, dt));
-            root.position = Flip.Point(x, y + Mathf.Abs(Mathf.Sin(bank * 0.27f)) * 0.98f, z);
+            root.position = Flip.Point(x, y + Mathf.Abs(Mathf.Sin(bank * 0.1f)) * 0.98f, z);
             float left = (float)k.Spin / 1.15f, spinning = k.Spin > 0 ? (1 - (1 - left) * (1 - left)) * Mathf.PI * 4 : 0;
             Trick = Mathf.Max(0, Trick - dt * 1.7f);
             float trick = Trick > 0 ? (1 - Trick) * Mathf.PI * 2 : 0;
@@ -84,7 +84,7 @@ namespace SplitRush
             camber = Mathf.Lerp(camber, k.Grounded ? Mathf.Clamp(side, -0.6f, 0.6f) : 0, Flip.Damp(14, dt));
             float v = Mathf.Max(6, Mathf.Abs(speed));
             pitch = Mathf.Lerp(pitch, Mathf.Clamp(-Mathf.Atan2((float)k.Vy, v) * (k.Grounded ? 1 : 0.5f), -0.5f, 0.5f), Flip.Damp(k.Grounded ? 18 : 7, dt));
-            root.rotation = Flip.YXZ(pitch, Heading - slide + spinning + trick, camber - bank * 0.27f);
+            root.rotation = Flip.YXZ(pitch, Heading - slide + spinning + trick, camber - bank * 0.1f);
 
             Body(k, time, dt, speed, steer);
             Wheels(k, time, dt, speed, steer, slide, v);
@@ -144,7 +144,7 @@ namespace SplitRush
             var d = Rig.driver;
             d.localPosition = new Vector3(driverRest.x, 0.62f + jig * 0.4f + heave * 0.8f + Mathf.Max(0, squash) * 0.35f, driverRest.z);
             d.localScale = new Vector3(1 - squash * 0.2f, 1 + squash * 0.45f, 1 - squash * 0.2f);
-            d.localRotation = Flip.XYZ(boosting ? 0.16f : 0, happy ? Mathf.Sin(time * 4.5f) * 0.5f : 0, steer * 0.1f + k.Drift * 0.14f + bank * 0.42f);
+            d.localRotation = Flip.XYZ(boosting ? 0.16f : 0, happy ? Mathf.Sin(time * 4.5f) * 0.5f : 0, steer * 0.1f + k.Drift * 0.14f + bank * 0.16f);
 
             bool sulk = race.Time > 0 && k.Finished > 0 && k.Place > 4 && !happy;
             for (int i = 0; i < Rig.heads.Length; i++)
@@ -229,7 +229,7 @@ namespace SplitRush
                     if (k.Tier > 0 && Often(40 + k.Tier * 14)) puffs.Emit(At(side, 1.15f, 0.25f), along * 0.72f + new Vector3(R(7), 2 + Random.value * 5, R(7)), Tint.Spark[k.Tier], 0.5f + k.Tier * 0.12f, 0.32f, 16, 0, true);
                 }
                 // A thick plume off the outside back wheel as the kart whips round.
-                if (k.DriftAge < 1 && Often(60)) puffs.Emit(At(-k.Drift, 1.3f, 0.35f), along * 0.25f + new Vector3(R(3), 1 + Random.value * 1.5f, R(3)), Random.value < 0.5f ? Tint.Smoke : Tint.SmokeDark, 0.9f, 0.55f, 0, 1.6f);
+                if (k.DriftAge < 0.5f && Often(45)) puffs.Emit(At(-k.Drift, 1.3f, 0.35f), along * 0.25f + new Vector3(R(3), 1 + Random.value * 1.5f, R(3)), Random.value < 0.5f ? Tint.Smoke : Tint.SmokeDark, 0.9f, 0.55f, 0, 1.6f);
                 else if (Often(9)) puffs.Emit(At(-k.Drift, 1.3f, 0.25f), along * 0.2f + Vector3.up, Tint.SmokeDark, 0.6f, 0.4f, 0, 1);
             }
             if (k.Boost > 0)
