@@ -43,7 +43,7 @@ button:focus-visible { outline: 4px solid var(--tangerine); outline-offset: 3px;
 #drivers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 #drivers button { border-radius: 20px; padding: 4px 0 6px; font-size: 13px; letter-spacing: -0.02em; line-height: 1.1; display: grid; justify-items: center; align-content: start; gap: 4px; }
 #drivers svg { width: 100%; max-width: 72px; }
-#levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 [role='radio'][aria-checked='true'] { background: var(--teal); }
 #drivers [aria-checked='true'] { background: var(--lemon); }
 
@@ -91,13 +91,6 @@ button:focus-visible { outline: 4px solid var(--tangerine); outline-offset: 3px;
 #big.hold { animation: slam 2.6s forwards; }
 #caller { position: absolute; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 50%; translate: -50% 0; background: var(--ink); color: var(--cream); border-radius: 22px; padding: 8px 20px; max-width: min(56vw, 520px); text-align: center; font-size: 17px; opacity: 0; transition: opacity 0.25s; }
 #caller.on { opacity: 1; }
-#fizz { position: absolute; left: calc(var(--pad) + 2px); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 6px; font-size: 34px; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
-#fizz b { font-family: 'Lilita One', Nunito, sans-serif; font-weight: 400; }
-#fizz svg { width: 38px; -webkit-text-stroke: 0; }
-#fizz.got svg { animation: pop 0.25s; }
-#fizz.full b { color: var(--lemon); }
-body.touch #fizz { bottom: auto; top: calc(118px + env(safe-area-inset-top, 0px)); font-size: 26px; }
-body.touch #fizz svg { width: 28px; }
 #hint { position: absolute; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); left: 50%; translate: -50% 0; background: var(--cream); color: var(--ink); border: 4px solid var(--ink); border-radius: 99px; padding: 7px 20px; font-size: 18px; white-space: nowrap; opacity: 0; transition: opacity 0.2s; }
 #hint.on { opacity: 1; }
 kbd { font: 900 0.95em Nunito, sans-serif; background: var(--lemon); border: 3px solid var(--ink); border-radius: 9px; padding: 1px 9px; margin: 0 2px; display: inline-block; box-shadow: 0 2px 0 var(--ink); }

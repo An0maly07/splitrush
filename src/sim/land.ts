@@ -29,7 +29,6 @@ export interface LandDef {
   kickers: Kicker[];
   /** Springy mushrooms out in the fields. */
   boings: [x: number, z: number][];
-  coins: { x: number; z: number; yaw: number; n: number }[];
 }
 
 export interface Chasm { x: number; z: number; tx: number; tz: number; rx: number; rz: number; half: number; west: number; east: number; floor: number }
@@ -247,7 +246,6 @@ export class Land {
     if (Math.hypot(this.read(this.h, x + 4, z) - h, this.read(this.h, x, z + 4) - h) / 4 > steep) return false;
     for (const [bx, bz] of this.def.boings) if (Math.hypot(bx - x, bz - z) < room + 9) return false;
     for (const k of this.def.kickers) if (Math.hypot(k.x - x, k.z - z) < room + 26) return false;
-    for (const c of this.def.coins) if (Math.hypot(c.x + Math.sin(c.yaw) * c.n * 2 - x, c.z + Math.cos(c.yaw) * c.n * 2 - z) < room + c.n * 2.4) return false;
     const i = Math.floor(x / 24), j = Math.floor(z / 24);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       for (const s of this.solidCells.get((i + a) * 4096 + j + b) ?? []) if (Math.hypot(s.x - x, s.z - z) < s.r + room) return false;

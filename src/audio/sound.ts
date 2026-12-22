@@ -9,9 +9,6 @@ const VOICE: Record<CharacterId, { rate: number; set: '' | 'gruff' }> = {
   pip: { rate: 1.12, set: '' }, grumbleboot: { rate: 0.92, set: 'gruff' }, twigtuck: { rate: 1.36, set: '' }, nana: { rate: 0.88, set: '' },
 };
 
-/** Semitones for fizz drops picked up one after another. */
-const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
-
 const VOLUME = { all: 0.9, music: 0.62, sfx: 0.66 };
 
 /** Where a sound comes from: how loud (0 to 1), and left to right (-1 to 1). */
@@ -26,8 +23,6 @@ export class Sound {
   private music: Music | null = null;
   private motor: Motor | null = null;
   private mood: Mood | null = null;
-  private streak = 0;
-  private lastCoin = -9;
   private readonly heard = new Map<string, number>();
   muted = false;
 
@@ -113,7 +108,6 @@ export class Sound {
       case 'hop': if (mine) this.play('hop', 0.45); break;
       case 'boing': this.play('spring', 0.8 * v, { pan }); this.play('rise', 0.4 * v, { pan }); break;
       case 'launch': this.play('whoosh', 0.8 * v, { pan }); this.play('rise', 0.55 * v, { pan, rate: 0.9 }); if (mine) say('happy'); break;
-      case 'coin': if (mine) this.coin(); break;
       case 'guard': if (mine) this.play('bubble', 0.5, { rate: 0.8 }); break;
       case 'rescue': this.play('rescue', 0.55 * v, { pan }); break;
       case 'splash': this.play('splash', 0.75 * v, { pan }); break;
@@ -158,14 +152,6 @@ export class Sound {
   private boost(v: number, pan: number, rate: number) {
     this.play('zoom', 0.7 * v, { pan, rate });
     this.play('whoosh', 0.75 * v, { pan, rate });
-  }
-
-  /** Each drop in a row rings one step higher. */
-  private coin() {
-    const now = this.ctx!.currentTime;
-    this.streak = now - this.lastCoin < 1.3 ? Math.min(this.streak + 1, SCALE.length - 1) : 0;
-    this.lastCoin = now;
-    this.play('coin', 0.5, { rate: 0.62 * 2 ** (SCALE[this.streak] / 12), vary: 0 });
   }
 
   private finish(place: number, who: CharacterId) {

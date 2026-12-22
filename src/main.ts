@@ -7,9 +7,8 @@ import { RACERS, type RacerStyle } from './render/racers';
 import { View, type Shot } from './render/view';
 import { loadPaint } from './render/toon';
 import { minimapPath } from './render/world';
-import type { Difficulty } from './sim/bots';
 import { ITEMS, ITEM_IDS } from './sim/items';
-import { TUNE, type GameEvent, type Input } from './sim/kart';
+import { POWERS, TUNE, type GameEvent, type Input, type Power } from './sim/kart';
 import { angDiff } from './sim/math';
 import { DT, Race } from './sim/race';
 import { SPRING_HOLLOW, Track } from './sim/track';
@@ -38,7 +37,6 @@ class Game {
   private readonly hints = new Hints(store.get('hints'), (v) => store.set('hints', v));
   private stay = store.get('stay') === '1';
   private hintText = '';
-  private coins = -1;
   private throttle = 0;
   private readonly sound = new Sound();
   private readonly dots: SVGCircleElement[] = [];
@@ -47,7 +45,7 @@ class Game {
   private field: RacerStyle[] = [];
   private screen: Screen = 'loading';
   private pick = Math.max(0, RACERS.slice(0, 4).findIndex((r) => r.id === store.get('driver')));
-  private level: Difficulty = (['easy', 'normal', 'hard'] as const).find((d) => d === store.get('level')) ?? 'normal';
+  private power: Power = POWERS.find((p) => String(p) === store.get('power')) ?? 150;
   private last = 0;
   private acc = 0;
   private callerT = 0;
@@ -90,7 +88,7 @@ class Game {
     const mine = RACERS[this.pick];
     const others = RACERS.filter((r) => r !== mine);
     this.field = [mine, ...others.slice(0, bots)];
-    this.race = new Race(this.track, { seed: Math.floor(Math.random() * 1e9), bots, difficulty: this.level, roam });
+    this.race = new Race(this.track, { seed: Math.floor(Math.random() * 1e9), bots, power: this.power, roam });
     this.view.setRacers(this.field);
     this.acc = 0;
   }
@@ -101,16 +99,24 @@ class Game {
     k.put(this.track, 28, 0);
     this.sound.playMusic('menu');
     this.view.cheer(ME, 1.2);
-    const best = store.get('best.v3');
-    $('best').textContent = best ? `Your best race: ${clock(+best)}` : '';
+    this.paintBest();
     this.show('menu');
+  }
+
+  /** Each horsepower keeps its own best time. */
+  private get bestKey() {
+    return `best.v4.${this.power}`;
+  }
+
+  private paintBest() {
+    const best = store.get(this.bestKey);
+    $('best').textContent = best ? `Your best at ${this.power} horsepower: ${clock(+best)}` : '';
   }
 
   private start(roam = false) {
     this.sound.unlock();
     this.setRace(roam ? 0 : 7, roam);
     this.finishT = this.wrongT = this.strayT = 0;
-    this.coins = -1;
     this.hudPlace = 0;
     this.hudItem = this.tableKey = '';
     this.dots.forEach((d, i) => {
@@ -237,11 +243,11 @@ class Game {
   private buildMenu() {
     const drivers = RACERS.slice(0, 4);
     $('drivers').innerHTML = drivers.map((r) => `<button role="radio" id="d-${r.id}">${FACES[r.character]}<span>${r.name.replace('&', '&amp;')}</span></button>`).join('');
-    const levels: [Difficulty, string][] = [['easy', 'Gentle'], ['normal', 'Quick'], ['hard', 'Wild']];
-    $('levels').innerHTML = levels.map(([id, n]) => `<button role="radio" id="l-${id}">${n}</button>`).join('');
+    $('levels').innerHTML = POWERS.map((p) => `<button role="radio" id="l-${p}">${p}</button>`).join('');
     const paint = () => {
       drivers.forEach((r, i) => $('d-' + r.id).setAttribute('aria-checked', String(i === this.pick)));
-      levels.forEach(([id]) => $('l-' + id).setAttribute('aria-checked', String(id === this.level)));
+      POWERS.forEach((p) => $('l-' + p).setAttribute('aria-checked', String(p === this.power)));
+      this.paintBest();
       $('tag').textContent = drivers[this.pick].tag;
     };
     drivers.forEach((r, i) => $('d-' + r.id).addEventListener('click', () => {
@@ -252,7 +258,7 @@ class Game {
       this.sound.speak(r.character, 'happy');
       paint();
     }));
-    levels.forEach(([id]) => $('l-' + id).addEventListener('click', () => { this.level = id; store.set('level', id); this.sound.unlock(); this.sound.click(); paint(); }));
+    POWERS.forEach((p) => $('l-' + p).addEventListener('click', () => { this.power = p; store.set('power', String(p)); this.sound.unlock(); this.sound.click(); paint(); }));
     paint();
     this.paintSound();
     const on = (id: string, f: () => void) => $(id).addEventListener('click', () => { this.sound.unlock(); this.sound.click(); f(); });
@@ -275,7 +281,6 @@ class Game {
       'Hold drift and a direction as you land to slide straight into the next bend.',
       'Tap the brake in a bend to tuck the nose in.',
       'Start holding the gas just as the countdown reaches 1.',
-      'Fizz drops raise your top speed, up to 10. A bonk costs you 3.',
       'Tuck in behind a kart to catch its slipstream.',
       'You can leave the road anywhere. Grass is slow, sandy tracks and lakes are quicker, and a boost ignores all of it.',
       'Look for the sandy track just before the last hairpin.',
@@ -334,12 +339,12 @@ class Game {
     this.view.draw(this.race, running ? this.acc / DT : 1, this.screen === 'paused' ? 0 : dt, ME, shot);
 
     if (this.screen !== 'paused') this.sound.drive({
-      on: this.screen === 'race' && !me.finished, speed: me.speed, throttle: this.throttle, boost: me.boost > 0,
+      on: this.screen === 'race' && !me.finished, speed: me.effort, throttle: this.throttle, boost: me.boost > 0,
       drifting: me.drift !== 0 && me.grounded, tier: me.tier, grounded: me.grounded, surface: me.spot.surface, waiting: this.race.time < 0,
     }, this.nearestRival(), dt);
     const racing = this.screen === 'race' && !me.finished;
     $('rush').classList.toggle('on', racing && me.boost > 0);
-    $('rush').classList.toggle('wind', racing && me.boost <= 0 && me.speed > TUNE.topSpeed * 0.9);
+    $('rush').classList.toggle('wind', racing && me.boost <= 0 && me.effort > TUNE.topSpeed * 0.9);
     if (running) this.hud(dt);
   }
 
@@ -359,7 +364,7 @@ class Game {
       if (at.near <= near) continue;
       near = at.near;
       const ahead = (k.x - me.x) * Math.sin(me.yaw) + (k.z - me.z) * Math.cos(me.yaw);
-      best = { ...at, speed: k.speed, closing: (me.speed - k.speed) * Math.sign(ahead) };
+      best = { ...at, speed: k.effort, closing: (me.speed - k.speed) * Math.sign(ahead) };
     }
     return best;
   }
@@ -392,8 +397,8 @@ class Game {
       this.shout('Finish!', true);
       this.race.autopilot(ME);
       this.finishT = 2.6;
-      const best = +(store.get('best.v3') ?? Infinity);
-      if (me.finished < best) store.set('best.v3', String(me.finished));
+      const best = +(store.get(this.bestKey) ?? Infinity);
+      if (me.finished < best) store.set(this.bestKey, String(me.finished));
       $('rhyme').textContent = say(e.place === 1 ? 'win' : e.place <= 3 ? 'podium' : 'rest');
       $('verdict').textContent = e.place === 1 ? 'You won!' : `You came ${e.place}${ordinal(e.place)}`;
     }
@@ -442,13 +447,6 @@ class Game {
       $('itemName').textContent = shown && !rolling ? ITEMS[shown].name : '';
     }
 
-    if (me.coins !== this.coins) {
-      const el = $('fizz');
-      el.className = me.coins >= 10 ? 'full' : '';
-      if (me.coins > this.coins && this.coins >= 0) { void el.offsetWidth; el.classList.add('got'); }
-      this.coins = me.coins;
-      el.lastElementChild!.textContent = String(me.coins);
-    }
     const hint = me.finished ? '' : this.hints.update(this.race, ME, this.controls.bindings, this.controls.touch, dt);
     if (hint !== this.hintText) {
       this.hintText = hint;

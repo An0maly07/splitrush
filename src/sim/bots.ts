@@ -1,13 +1,13 @@
 import { angDiff, clamp, damp, lerp, mod, type Rng } from './math';
-import { TUNE, type Input, type Kart } from './kart';
+import { TUNE, type Input, type Kart, type Power } from './kart';
 import type { Race } from './race';
 
-export type Difficulty = 'easy' | 'normal' | 'hard';
-
-const SKILL: Record<Difficulty, { top: [number, number]; drift: number; band: number }> = {
-  easy: { top: [0.8, 0.88], drift: 0.35, band: 0.05 },
-  normal: { top: [0.9, 0.985], drift: 0.6, band: 0.05 },
-  hard: { top: [0.95, 1.01], drift: 1, band: 0.04 },
+/** How well the bots drive: share of full speed from last to first, how often they drift, and how much they wait for you. */
+const SKILL: Record<Power, { top: [number, number]; drift: number; band: number }> = {
+  50: { top: [0.82, 0.9], drift: 0.35, band: 0.05 },
+  100: { top: [0.87, 0.95], drift: 0.5, band: 0.05 },
+  150: { top: [0.92, 1], drift: 0.7, band: 0.05 },
+  200: { top: [0.92, 1], drift: 1, band: 0.05 },
 };
 
 /** Drives one kart with the same controls a player has. */
@@ -23,8 +23,8 @@ export class Bot {
   private readonly driftSkill: number;
   private readonly band: number;
 
-  constructor(private rng: Rng, difficulty: Difficulty, rank: number) {
-    const k = SKILL[difficulty];
+  constructor(private rng: Rng, power: Power, rank: number) {
+    const k = SKILL[power];
     this.base = lerp(k.top[1], k.top[0], rank);
     this.driftSkill = k.drift;
     this.band = k.band;
@@ -107,7 +107,7 @@ export class Bot {
 
   private bend(me: Kart, race: Race) {
     let k = 0;
-    for (let d = 5; d <= 47; d += 7) k += race.track.main.at(mod(me.spot.s + d, race.track.length)).k / 7;
+    for (let d = 5; d <= 47; d += 7) k += race.track.main.at(mod(me.spot.s + d * Math.max(1, me.pace), race.track.length)).k / 7;
     return k;
   }
 

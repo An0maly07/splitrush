@@ -1,6 +1,6 @@
-import { Bot, inFront, type Difficulty } from './bots';
-import { BLAST, COINS, ITEM_IDS, JELLY, SWIRL, rollItem, type Blast, type Coin, type ItemBox, type ItemId, type Jelly, type Swirl } from './items';
-import { Kart, NO_INPUT, TUNE, type GameEvent, type Input } from './kart';
+import { Bot, inFront } from './bots';
+import { BLAST, ITEM_IDS, JELLY, SWIRL, rollItem, type Blast, type ItemBox, type ItemId, type Jelly, type Swirl } from './items';
+import { Kart, NO_INPUT, PACE, TUNE, type GameEvent, type Input, type Power } from './kart';
 import { Rng, clamp, damp, lerp, mod } from './math';
 import { MAX_CUT, type Track } from './track';
 
@@ -10,7 +10,8 @@ export const COUNTDOWN = 3.6;
 export interface RaceOptions {
   seed: number;
   bots: number;
-  difficulty: Difficulty;
+  /** Sets the speed of every kart, and how well the bots drive. */
+  power: Power;
   /** Which kart ids are people. The rest are bots. */
   players?: number;
   /** No countdown, laps or finish: just drive wherever you like. */
@@ -25,7 +26,6 @@ export interface RaceOptions {
 export class Race {
   readonly karts: Kart[] = [];
   readonly boxes: ItemBox[] = [];
-  readonly coins: Coin[] = [];
   jellies: Jelly[] = [];
   swirls: Swirl[] = [];
   blasts: Blast[] = [];
@@ -33,6 +33,7 @@ export class Race {
   time = -COUNTDOWN;
   events: GameEvent[] = [];
   private readonly rng: Rng;
+  private readonly pace: number;
   private readonly bots = new Map<number, Bot>();
   private readonly revs = new Map<number, number>();
   private nextId = 1;
@@ -41,37 +42,25 @@ export class Race {
 
   constructor(readonly track: Track, readonly options: RaceOptions) {
     this.rng = new Rng(options.seed);
+    this.pace = PACE[options.power];
     if (options.roam) this.time = this.lastCount = 0;
     const people = options.players ?? 1;
     const total = people + options.bots;
     for (let i = 0; i < total; i++) {
-      const kart = new Kart(i, i >= people);
+      const kart = new Kart(i, i >= people, this.pace);
       // People start towards the back, so there is a race to win.
       const slot = kart.bot ? (i - people < total - people - 2 ? i - people : i) : total - 3 + i;
       const grid = total === 1 ? 0 : clamp(slot, 0, total - 1);
       kart.put(track, track.length - 7 - grid * 4, grid % 2 ? 4 : -4);
       kart.dist = -7 - grid * 4;
       this.karts.push(kart);
-      if (kart.bot) this.bots.set(i, new Bot(this.rng, options.difficulty, options.bots > 1 ? (i - people) / (options.bots - 1) : 0));
+      if (kart.bot) this.bots.set(i, new Bot(this.rng, options.power, options.bots > 1 ? (i - people) / (options.bots - 1) : 0));
     }
     for (const s of track.def.boxRows) {
       const hw = track.main.at(s).hw;
       for (const f of [-0.78, -0.52, -0.26, 0, 0.26, 0.52, 0.78]) {
         const p = track.place(s, hw * f);
         this.boxes.push({ id: this.nextId++, x: p.x, y: p.y, z: p.z, s, l: hw * f, wait: 0 });
-      }
-    }
-    for (const c of track.def.coins) {
-      for (let i = 0; i < c.n; i++) {
-        const s = c.s + i * 4.5;
-        const p = track.place(s, lerp(c.l, c.m, c.n > 1 ? i / (c.n - 1) : 0));
-        this.coins.push({ id: this.nextId++, x: p.x, y: p.y, z: p.z, s, wait: 0 });
-      }
-    }
-    for (const c of track.def.land.coins) {
-      for (let i = 0; i < c.n; i++) {
-        const x = c.x + Math.sin(c.yaw) * i * 4.5, z = c.z + Math.cos(c.yaw) * i * 4.5;
-        this.coins.push({ id: this.nextId++, x, y: track.locate(x, z).y, z, s: i * 4.5, wait: 0 });
       }
     }
     this.rank();
@@ -114,7 +103,7 @@ export class Race {
 
   /** Hand a person's kart to a bot, for the victory lap. */
   autopilot(id: number) {
-    if (!this.bots.has(id)) this.bots.set(id, new Bot(this.rng, 'normal', 0.3));
+    if (!this.bots.has(id)) this.bots.set(id, new Bot(this.rng, 150, 0.3));
   }
 
   private waitOnGrid(inputs: Map<number, Input>) {
@@ -335,7 +324,6 @@ export class Race {
       k.glide = false;
     }
     k.boost = 0;
-    k.coins = Math.max(0, k.coins - COINS.drop);
     k.guard = false;
     k.cancelDrift();
     this.emit({ type: 'hit', kart: k.id, by, item });
@@ -350,18 +338,6 @@ export class Race {
           b.wait = 2.5;
           this.emit({ type: 'box', kart: k.id });
           if (!k.item && k.roulette <= 0 && !k.finished) k.roulette = 1.3;
-          break;
-        }
-      }
-    }
-
-    for (const c of this.coins) {
-      if (c.wait > 0) { c.wait -= DT; continue; }
-      for (const k of this.karts) {
-        if ((k.x - c.x) ** 2 + (k.z - c.z) ** 2 < 3.6 && Math.abs(k.y - c.y) < 3) {
-          c.wait = 7;
-          if (k.coins < COINS.max) k.coins++;
-          this.emit({ type: 'coin', kart: k.id });
           break;
         }
       }
@@ -386,7 +362,7 @@ export class Race {
       w.age += DT;
       w.px = w.x; w.pz = w.z;
       const target = this.karts[w.target];
-      w.s = mod(w.s + (w.way > 0 ? SWIRL.speed : -30) * DT, L);
+      w.s = mod(w.s + (w.way > 0 ? SWIRL.speed * this.pace : -30) * DT, L);
       const close = target && inFront(target.spot.s, w.s, L, 40);
       const aim = w.way < 0 ? w.l : close ? target.spot.l : this.track.line[this.track.main.idx(Math.round(w.s / this.track.main.step))];
       w.l = lerp(w.l, aim, damp(close ? 3.2 : 1.5, DT));

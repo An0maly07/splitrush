@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Kart, NO_INPUT, type Input } from '../src/sim/kart';
+import { Kart, NO_INPUT, PACE, POWERS, type Input } from '../src/sim/kart';
 import { DT, Race } from '../src/sim/race';
 import { SPRING_HOLLOW, Track } from '../src/sim/track';
 import { Rng } from '../src/sim/math';
@@ -49,18 +49,19 @@ describe('track', () => {
 });
 
 describe('race', () => {
-  it.each(['easy', 'normal', 'hard'] as const)('bots finish the race on %s', (difficulty) => {
-    const race = new Race(track, { seed: 7, bots: 8, difficulty, players: 0 });
+  it.each(POWERS)('bots finish the race at %i horsepower', (power) => {
+    const race = new Race(track, { seed: 7, bots: 8, power, players: 0 });
     const log = run(race, 315);
     const times = race.karts.map((k) => k.finished);
     const count = (t: string) => log.filter((e) => e.type === t).length;
-    expect(times.every((t) => t > 140 && t < 240)).toBe(true);
+    // Two laps, a little over ten kilometres. The clock follows the horsepower.
+    expect(times.every((t) => t * PACE[power] > 140 && t * PACE[power] < 210)).toBe(true);
     expect(count('respawn')).toBeLessThan(4);
   });
 
   it('gives the same result from the same seed', () => {
-    const a = new Race(track, { seed: 3, bots: 7, difficulty: 'normal' });
-    const b = new Race(track, { seed: 3, bots: 7, difficulty: 'normal' });
+    const a = new Race(track, { seed: 3, bots: 7, power: 150 });
+    const b = new Race(track, { seed: 3, bots: 7, power: 150 });
     run(a, 30);
     run(b, 30);
     expect(a.karts.map((k) => [k.x, k.z])).toEqual(b.karts.map((k) => [k.x, k.z]));
@@ -68,7 +69,7 @@ describe('race', () => {
 
   it('rewards a well-timed start and punishes flooding', () => {
     const start = (from: number) => {
-      const race = new Race(track, { seed: 1, bots: 0, difficulty: 'easy' });
+      const race = new Race(track, { seed: 1, bots: 0, power: 50 });
       const gas = new Map([[0, { ...NO_INPUT, throttle: 1 }]]);
       const log = [];
       while (race.time < 2) {
@@ -97,7 +98,7 @@ describe('open country', () => {
     return log;
   };
   const begin = (s: number, roam = false) => {
-    const race = new Race(track, { seed: 1, bots: 0, difficulty: 'easy', roam });
+    const race = new Race(track, { seed: 1, bots: 0, power: 50, roam });
     while (race.time < 0) race.step(new Map());
     const k = race.karts[0];
     k.put(track, s, 0);
@@ -180,7 +181,7 @@ describe('items', () => {
   });
 
   it('lets a shield block a hit, and a hop clear the goo', () => {
-    const race = new Race(track, { seed: 1, bots: 1, difficulty: 'easy' });
+    const race = new Race(track, { seed: 1, bots: 1, power: 50 });
     run(race, 4);
     const me = race.karts[0];
     const goo = () => race.jellies.push({ id: 99, x: me.x, y: me.y, z: me.z, s: me.spot.s, l: me.spot.l, owner: 1, age: 2, fly: 0, from: [0, 0, 0] as [number, number, number] });
