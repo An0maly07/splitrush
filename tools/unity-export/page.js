@@ -5,11 +5,14 @@ import { minimapPath } from '/src/render/world.ts';
 import { FACES, ITEM_ICONS } from '/src/ui/icons.ts';
 import { Bank } from '/src/audio/bank.ts';
 import lengths from '/src/audio/loops.json';
-import bumpsUrl from '/src/textures/bumps.webp';
+import { SURFACES, SURFACE_NAMES, TILES, layerOf } from '/src/render/surfaces.ts';
+import heightsUrl from '/src/textures/heights.webp';
 import kerbUrl from '/src/textures/kerb.webp';
-import paintUrl from '/src/textures/paint.webp';
-import roadBumpsUrl from '/src/textures/road-bumps.webp';
+import edgesUrl from '/src/textures/leaf-edges.webp';
+import leavesUrl from '/src/textures/leaves.webp';
+import roadBumpsUrl from '/src/textures/road-heights.webp';
 import roadUrl from '/src/textures/road.webp';
+import surfacesUrl from '/src/textures/surfaces.webp';
 
 let bytes = new Uint8Array(1 << 25), size = 0;
 function push(array) {
@@ -24,28 +27,30 @@ const meshes = [], materials = [], pictures = {};
 const meshOf = new Map(), materialOf = new Map(), pictureOf = new Map();
 const srgb = (v) => Math.round(255 * Math.min(1, Math.max(0, v < 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)));
 
-function mesh(g, name) {
+/** Each point has room for one pair of numbers: where it is on the material's picture, or else on its picture of leaves. */
+function mesh(g, m, name) {
   if (meshOf.has(g.uuid)) return meshOf.get(g.uuid);
+  const across = m.map || m.isShaderMaterial ? g.attributes.uv : g.attributes.card?.array.some((v) => v !== 0) ? g.attributes.card : null;
   const P = g.attributes.position, N = g.attributes.normal, n = P.count;
   const pos = new Float32Array(n * 3), nor = new Int8Array(n * 4);
   for (let i = 0; i < n; i++) {
     pos.set([P.getX(i), P.getY(i), P.getZ(i)], i * 3);
     if (N) nor.set([N.getX(i), N.getY(i), N.getZ(i)].map((v) => Math.round(v * 127)), i * 4);
   }
-  const m = { name: name ?? `mesh${meshes.length}`, verts: n, pos: push(pos), normal: N ? push(nor) : -1, colour: -1, uv: -1, lie: -1, index: 0, indices: 0, wide: false };
+  const out = { name: name ?? `mesh${meshes.length}`, verts: n, pos: push(pos), normal: N ? push(nor) : -1, colour: -1, uv: -1, lie: -1, index: 0, indices: 0, wide: false };
   const C = g.attributes.color, L = g.attributes.layer;
-  if (C) {
+  if (C || L) {
     const c = new Uint8Array(n * 4);
-    for (let i = 0; i < n; i++) c.set([srgb(C.getX(i)), srgb(C.getY(i)), srgb(C.getZ(i)), L ? L.getX(i) : 0], i * 4);
-    m.colour = push(c);
+    for (let i = 0; i < n; i++) c.set([...(C ? [C.getX(i), C.getY(i), C.getZ(i)].map(srgb) : [255, 255, 255]), L ? L.getX(i) : 0], i * 4);
+    out.colour = push(c);
   }
-  if (g.attributes.uv) m.uv = push(new Float32Array(g.attributes.uv.array));
-  if (g.attributes.lie) m.lie = push(new Float32Array(g.attributes.lie.array));
+  if (across) out.uv = push(new Float32Array(across.array));
+  if (g.attributes.lie) out.lie = push(new Float32Array(g.attributes.lie.array));
   const idx = g.index ? g.index.array : Uint32Array.from({ length: n }, (_, i) => i);
-  m.wide = n > 65535;
-  m.indices = idx.length;
-  m.index = push(m.wide ? Uint32Array.from(idx) : Uint16Array.from(idx));
-  meshes.push(m);
+  out.wide = n > 65535;
+  out.indices = idx.length;
+  out.index = push(out.wide ? Uint32Array.from(idx) : Uint16Array.from(idx));
+  meshes.push(out);
   meshOf.set(g.uuid, meshes.length - 1);
   return meshes.length - 1;
 }
@@ -73,26 +78,29 @@ let drawn = 0;
 const NAMED = { [roadUrl]: 'Road', [roadBumpsUrl]: 'RoadBumps', [kerbUrl]: 'Kerb' };
 const nameFor = (t) => (t?.image?.src ? NAMED[new URL(t.image.src).pathname] : undefined);
 
-function material(m, receive) {
-  const id = m.uuid + receive;
+function material(m, receive, g) {
+  // Only leaves and signs have see-through edges.
+  const leafy = g?.attributes.layer?.array.includes(layerOf('card')), cut = m.alphaTest > 0 && !!(leafy || m.map);
+  const id = m.uuid + receive + cut;
   if (materialOf.has(id)) return materialOf.get(id);
   const key = m.customProgramCacheKey?.() ?? '';
   const o = {
-    kind: 'toon', colour: '#' + (m.color?.getHexString() ?? 'ffffff'), emissive: '#' + (m.emissive?.getHexString() ?? '000000'), glow: m.emissive && m.emissive.getHex() ? m.emissiveIntensity : 0,
-    map: '', bumps: '', grain: '', force: 0, sway: 0, bounce: 0, near: 0, far: 1e6, soft: false, flow: 0,
-    painted: !!m.vertexColors, twoSided: m.side === THREE.DoubleSide, fog: m.fog !== false, receive, width: 0,
+    kind: 'solid', colour: '#' + (m.color?.getHexString() ?? 'ffffff'), emissive: '#' + (m.emissive?.getHexString() ?? '000000'), glow: m.emissive && m.emissive.getHex() ? m.emissiveIntensity : 0,
+    map: '', bumps: '', glowMap: !!m.emissiveMap, grain: 0, force: 0, coat: 0, cut, sway: 0, bounce: 0, near: 0, far: 1e6, soft: false, flow: 0, deep: '', shallow: '',
+    painted: !!m.vertexColors, twoSided: m.side === THREE.DoubleSide, fog: m.fog !== false, receive,
   };
-  const ground = /^paint-ground-([a-z]+)-([\d.]+)/.exec(key), wobble = /^paint-wobbly([\d.e-]+)-([\d.e-]+)-([\d.e+]+),([\d.e+]+)-(true|false)/.exec(key);
-  if (ground) Object.assign(o, { kind: 'ground', grain: ground[1], force: +ground[2] });
-  else if (key.startsWith('paint-land')) o.kind = 'land';
+  const ground = /^surface-ground-([a-z]+)-([\d.]+)/.exec(key), wobble = /^surface-wobbly([\d.e-]+)-([\d.e-]+)-([\d.e+]+),([\d.e+]+)-(true|false)/.exec(key);
+  if (ground) Object.assign(o, { kind: 'ground', grain: layerOf(ground[1]), force: +ground[2] });
+  else if (key.startsWith('surface-land')) o.kind = 'land';
   else if (wobble) Object.assign(o, { kind: 'wobbly', sway: +wobble[1], bounce: +wobble[2], near: +wobble[3], far: +wobble[4], soft: wobble[5] === 'true' });
-  else if (key.startsWith('outline')) Object.assign(o, { kind: 'outline', width: +key.slice(7) });
+  else if (key.startsWith('surface-furry')) Object.assign(o, { kind: 'fur', coat: +key.slice(13) });
+  else if (key.startsWith('surface-varnished')) o.coat = 1;
   else if (m.isShaderMaterial) {
-    const flows = [...m.fragmentShader.matchAll(/-uTime \* ([\d.]+)/g)];
-    if (!flows.length) throw new Error('Unknown shader');
-    Object.assign(o, { kind: 'water', flow: +flows[0][1] });
+    const flow = /run = uTime \* ([\d.]+)/.exec(m.fragmentShader);
+    if (!flow) throw new Error('Unknown shader');
+    Object.assign(o, { kind: 'water', flow: +flow[1], deep: '#' + m.uniforms.uDeep.value.getHexString(), shallow: '#' + m.uniforms.uShallow.value.getHexString() });
   } else if (m.isMeshBasicMaterial) o.kind = 'flat';
-  else if (!key.startsWith('paint-plain')) throw new Error('Unknown material ' + key);
+  else if (!key.startsWith('surface-solid')) throw new Error('Unknown material ' + key);
   o.map = picture(m.map, nameFor(m.map));
   o.bumps = picture(m.bumpMap, nameFor(m.bumpMap));
   // The game makes some materials more than once. One of each is enough.
@@ -123,7 +131,7 @@ function rig(style) {
     joints.push({
       role: roles.get(o) ?? '', parent: o === m.root ? -1 : index.get(o.parent),
       p: o.position.toArray(), r: [o.rotation.x, o.rotation.y, o.rotation.z], s: o.scale.toArray(),
-      mesh: o.isMesh ? mesh(o.geometry) : -1, material: o.isMesh ? material(o.material, false) : -1, cast: !!o.castShadow,
+      mesh: o.isMesh ? mesh(o.geometry, o.material) : -1, material: o.isMesh ? material(o.material, true, o.geometry) : -1, cast: !!o.castShadow,
     });
   });
   return { ...style, joints };
@@ -221,6 +229,51 @@ async function shapes() {
   });
 }
 
+/** What things are made of, as tables for the shaders. */
+function kinds() {
+  const of = SURFACE_NAMES.map((n) => SURFACES[n]), n = of.length;
+  const table = (name, f, type = 'half') => `static const ${type} KINDS_${name}[${n}] = { ${of.map(f).join(', ')} };\n`;
+  return SURFACE_NAMES.map((name, i) => `#define KIND_${name.toUpperCase()} ${i}\n`).join('')
+    + table('TILE', (s) => TILES.indexOf(s.tile), 'int') + table('SCALE', (s) => s.scale, 'float') + table('FORCE', (s) => s.force) + table('RELIEF', (s) => s.relief)
+    + table('ROUGH', (s) => s.rough) + table('METAL', (s) => s.metal ?? 0) + table('COAT', (s) => s.coat ?? 0);
+}
+
+/** The light of the whole sky, boiled down to nine colours: spherical harmonics, already spread out over a half sphere. */
+function skyLight(view) {
+  const size = 64, sum = Array.from({ length: 9 }, () => [0, 0, 0]), scene = new THREE.Scene(), r = view.renderer;
+  const cam = new THREE.PerspectiveCamera(90, 1, 1, 5000), target = new THREE.WebGLRenderTarget(size, size, { type: THREE.FloatType });
+  const was = r.toneMapping, d = new THREE.Vector3(), px = new Float32Array(size * size * 4);
+  const sky = view.sky.clone();
+  sky.position.set(0, 0, 0);
+  sky.updateMatrix();
+  scene.add(sky);
+  r.toneMapping = THREE.NoToneMapping;
+  r.setRenderTarget(target);
+  // Averaged over many skies, because the clouds keep moving.
+  const clock = view.sky.material.uniforms.uTime, now = clock.value;
+  let all = 0;
+  for (clock.value = 0; clock.value < 24000; clock.value += 2000) {
+    for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0.0001], [0, -1, 0.0001], [0, 0, 1], [0, 0, -1]]) {
+      cam.lookAt(x, y, z);
+      cam.updateMatrixWorld();
+      r.render(scene, cam);
+      r.readRenderTargetPixels(target, 0, 0, size, size, px);
+      for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+        const u = (i + 0.5) / size * 2 - 1, v = (j + 0.5) / size * 2 - 1, share = Math.pow(1 + u * u + v * v, -1.5);
+        d.set(u, v, -1).normalize().applyQuaternion(cam.quaternion);
+        const basis = [0.282095, 0.488603 * d.y, 0.488603 * d.z, 0.488603 * d.x, 1.092548 * d.x * d.y, 1.092548 * d.y * d.z, 0.315392 * (3 * d.z * d.z - 1), 1.092548 * d.x * d.z, 0.546274 * (d.x * d.x - d.y * d.y)];
+        basis.forEach((b, n) => { for (let c = 0; c < 3; c++) sum[n][c] += px[(j * size + i) * 4 + c] * b * share; });
+        all += share;
+      }
+    }
+  }
+  clock.value = now;
+  r.setRenderTarget(null);
+  r.toneMapping = was;
+  const norm = [0.282095, 0.488603, 0.488603, 0.488603, 1.092548, 1.092548, 0.315392, 1.092548, 0.546274], spread = [1, 2 / 3, 2 / 3, 2 / 3, 0.25, 0.25, 0.25, 0.25, 0.25];
+  return `static const half3 SKY_LIGHT[9] = { ${sum.map((c, n) => `half3(${c.map((v) => (v / all * 4 * Math.PI * norm[n] * spread[n] * view.scene.environmentIntensity).toFixed(4)).join(', ')})`).join(', ')} };\n`;
+}
+
 async function run() {
   const { view, track } = window.rushGame, { group } = view.world;
   group.updateMatrixWorld(true);
@@ -228,22 +281,22 @@ async function run() {
   const boing = (o) => track.boings.findIndex((b) => o.position.x === b.x && o.position.z === b.z);
   group.traverse((o) => {
     if (!o.isMesh || o.name === 'sky') return;
-    const mat = material(o.material, o.receiveShadow);
+    const mat = material(o.material, o.receiveShadow, o.geometry);
     if (o.isInstancedMesh) {
-      if (o.userData.reach === undefined) { meadow.push({ mesh: mesh(o.geometry, `Meadow${meadow.length}`), material: mat }); return; }
+      if (o.userData.reach === undefined) { meadow.push({ mesh: mesh(o.geometry, o.material, `Meadow${meadow.length}`), material: mat }); return; }
       const start = spots.length / 8, m = new THREE.Matrix4();
       for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); spots.push(...place(m)); }
-      groups.push({ mesh: mesh(o.geometry), material: mat, start, count: o.count, reach: o.userData.reach, cast: o.castShadow });
+      groups.push({ mesh: mesh(o.geometry, o.material), material: mat, start, count: o.count, reach: o.userData.reach, cast: o.castShadow });
       return;
     }
     let tag = '';
     if (o.parent.isMesh) tag = 'sail';
-    else if (o.parent !== group) tag = o.material.isMeshBasicMaterial ? 'sign' : 'arch';
+    else if (o.parent !== group) tag = o.material.map ? 'sign' : 'arch';
     else if (boing(o) >= 0) tag = 'boing';
-    statics.push({ mesh: mesh(o.geometry), material: mat, at: place(o.matrixWorld), cast: o.castShadow, tag });
+    statics.push({ mesh: mesh(o.geometry, o.material), material: mat, at: place(o.matrixWorld), cast: o.castShadow, tag });
   });
 
-  const props = [], prop = (name, o, cast = true) => props.push({ name, mesh: mesh(o.geometry, name), material: material(o.material, false), cast });
+  const props = [], prop = (name, o, cast = true) => props.push({ name, mesh: mesh(o.geometry, o.material, name), material: material(o.material, true, o.geometry), cast });
   prop('Box', view.boxes);
   prop('Goo', view.jellies);
   view.swirls.forEach((m, i) => prop(`Swirl${i}`, m));
@@ -254,8 +307,7 @@ async function run() {
 
   await loops();
   await shapes();
-  await strip(paintUrl, 'Paint');
-  await strip(bumpsUrl, 'PaintBumps');
+  for (const [url, name] of [[surfacesUrl, 'Surfaces'], [heightsUrl, 'Heights'], [leavesUrl, 'Leaves'], [edgesUrl, 'LeafEdges']]) await strip(url, name);
   for (const [id, text] of Object.entries(ITEM_ICONS)) pictures[`Icons/item-${id}.png`] = await svg(text, 192);
   for (const [id, text] of Object.entries(FACES)) pictures[`Icons/face-${id}.png`] = await svg(text, 192);
 
@@ -277,7 +329,7 @@ async function run() {
   const mapping = [o[0], (x[0] - o[0]) / 1000, o[1], (z[1] - o[1]) / 1000];
 
   const at = push(new Float32Array(spots));
-  return { size, pictures, head: { meshes, materials, statics, groups, spots: at, meadow, props, rigs, map: mapping } };
+  return { size, pictures, kinds: kinds() + skyLight(view), head: { meshes, materials, statics, groups, spots: at, meadow, props, rigs, map: mapping } };
 }
 
 /** One slice of the packed numbers as base64, ending in a bar. */

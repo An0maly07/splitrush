@@ -22,6 +22,7 @@ const browser = await puppeteer.launch({
 try {
   const page = await browser.newPage();
   page.on('pageerror', (e) => console.log('pageerror', e.message));
+  page.on('console', (m) => { if (m.type() === 'error') console.log(m.text()); });
   await page.evaluateOnNewDocument(() => {
     const raf = window.requestAnimationFrame;
     let left = 3;
@@ -30,7 +31,7 @@ try {
   await page.goto('http://localhost:5199/', { waitUntil: 'load' });
   await page.waitForFunction('window.rushGame', { timeout: 60000, polling: 200 });
   await page.addScriptTag({ type: 'module', url: '/tools/unity-export/page.js' });
-  await page.waitForFunction('window.rushExport', { polling: 100 });
+  await page.waitForFunction('window.rushExport', { timeout: 120000, polling: 100 });
   const done = await page.evaluate(() => window.rushExport.run());
 
   let blob = '';
@@ -42,6 +43,7 @@ try {
   size.writeInt32LE(head.length);
   const packed = gzipSync(Buffer.concat([size, head, body]), { level: 9 });
   writeFileSync(join(art, 'World.bytes'), packed);
+  writeFileSync(join(root, 'unity/Assets/Shaders/Kinds.hlsl'), `// Written by tools/unity-export from src/render/surfaces.ts and sky.ts. Do not change it by hand.\n${done.kinds}`);
   for (const [name, url] of Object.entries(done.pictures)) writeFileSync(join(art, name), Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
   const { meshes, materials, statics, groups, rigs } = done.head;
   console.log(`${meshes.length} meshes, ${meshes.reduce((n, m) => n + m.verts, 0)} points, ${materials.length} materials, ${statics.length} objects, ${groups.length} groups with ${groups.reduce((n, g) => n + g.count, 0)} copies, ${rigs.length} racers`);

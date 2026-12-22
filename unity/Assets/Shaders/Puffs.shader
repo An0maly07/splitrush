@@ -1,10 +1,10 @@
-// Flat round or star-shaped puffs that always face the camera. All of them are one mesh, made by Puffs.cs.
+// Smoke, dust, spray and glowing sparks that always face the camera. All of them are one mesh, made by Puffs.cs.
 Shader "Split Rush/Puffs"
 {
     SubShader
     {
         Tags { "RenderType" = "Transparent" "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent+10" }
-        Blend SrcAlpha OneMinusSrcAlpha
+        Blend One OneMinusSrcAlpha
         ZWrite Off
         Cull Off
         Pass
@@ -14,14 +14,14 @@ Shader "Split Rush/Puffs"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
-            #include "Paint.hlsl"
+            #include "Surface.hlsl"
 
             struct Attributes
             {
                 float3 centre : POSITION;
                 half4 tint : COLOR;
                 float2 corner : TEXCOORD0;
-                // Size in metres, share of its life left, and 1 for a star.
+                // Size in metres, share of its life left, and 1 for a spark.
                 float3 look : TEXCOORD1;
             };
             struct Varyings { float4 position : SV_POSITION; float2 p : TEXCOORD0; half3 tint : TEXCOORD1; float2 look : TEXCOORD2; };
@@ -46,13 +46,17 @@ Shader "Split Rush/Puffs"
 
             half4 Frag(Varyings i) : SV_Target
             {
-                float r = length(i.p);
-                float a = atan2(i.p.y, i.p.x) + i.look.x * 3.0;
-                float edge = i.look.y > 0.5 ? 0.27 + 0.2 * cos(a * 5.0) : 0.48;
-                clip(edge - r);
-                half3 c = lerp(i.tint, half3(1.0, 0.97, 0.88), (1.0 - smoothstep(0.0, edge, r)) * 0.55);
-                // Sparks are bright enough to glow.
-                return half4(c * (1.0 + i.look.y * 1.2), min(1.0, i.look.x * 2.5));
+                float r = length(i.p) * 2.0, life = min(1.0, i.look.x * 2.0);
+                if (i.look.y > 0.5)
+                {
+                    // A spark: a white-hot middle with a glow around it.
+                    float glow = pow(saturate(1.0 - r), 2.5), core = smoothstep(0.26, 0.08, r);
+                    return half4((i.tint * glow * 2.2 + core * 1.6) * life, core * life * 0.5);
+                }
+                // Smoke, dust and spray: soft and lit from above.
+                float n = SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, i.p * 0.42 + i.tint.xy * 3.1 + i.look.x * 0.08).r;
+                float a = smoothstep(1.0, 0.15, r + (n - 0.5) * 1.6) * smoothstep(1.0, 0.8, r) * life * 0.5;
+                return half4(i.tint * ((0.86 + i.p.y * 0.35 + (n - 0.5) * 0.5) * a), a);
             }
             ENDHLSL
         }

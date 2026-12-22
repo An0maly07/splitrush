@@ -2,15 +2,15 @@ using UnityEngine;
 
 namespace SplitRush
 {
-    /// <summary>Loads the hand-painted textures and tells every shader the time, where the player is and where the camera is.</summary>
+    /// <summary>Loads the textures and tells every shader the time, where the player is and where the camera is.</summary>
     [ExecuteAlways]
     [DefaultExecutionOrder(-100)]
     public sealed class Look : MonoBehaviour
     {
-        /// <summary>Pixels along each side of one painted surface, and how many surfaces there are.</summary>
-        private const int Tile = 512, Layers = 14;
+        /// <summary>Pixels along each side of one texture, how many surfaces there are, and how many pictures of leaves.</summary>
+        private const int Tile = 512, Layers = 15, Cards = 4;
 
-        private static readonly int PaintId = Shader.PropertyToID("_Paint"), TimeId = Shader.PropertyToID("_RushTime"), PlayerId = Shader.PropertyToID("_RushPlayer");
+        private static readonly int SkinId = Shader.PropertyToID("_RushSkin"), SlopeId = Shader.PropertyToID("_RushSlope"), CardsId = Shader.PropertyToID("_RushCards"), TimeId = Shader.PropertyToID("_RushTime"), PlayerId = Shader.PropertyToID("_RushPlayer");
         private static readonly int EyeId = Shader.PropertyToID("_RushEye"), DetailId = Shader.PropertyToID("_RushDetail");
         private static readonly int NoiseId = Shader.PropertyToID("_RushNoise"), CloudsId = Shader.PropertyToID("_RushClouds"), GlowAtId = Shader.PropertyToID("_RushGlowAt"), GlowTintId = Shader.PropertyToID("_RushGlowTint");
 
@@ -26,14 +26,19 @@ namespace SplitRush
         /// <summary>Light from boosts and sparks: place and 1 / reach squared, and colour.</summary>
         public static readonly Vector4[] GlowAt = new Vector4[Glows], GlowTint = new Vector4[Glows];
 
-        private Texture2DArray paint;
+        private Texture2DArray skin, slope, cards;
         private Texture2D noise;
 
         private void OnEnable()
         {
-            paint = LoadPaint();
+            var surfaces = Pair("Surfaces", "Heights", Layers);
+            skin = Stack("Surfaces", surfaces, Layers, TextureWrapMode.Repeat);
+            slope = Stack("Slopes", Slopes(surfaces), Layers, TextureWrapMode.Repeat);
+            cards = Stack("Leaves", Pair("Leaves", "LeafEdges", Cards), Cards, TextureWrapMode.Clamp);
             noise = Noise.Make();
-            Shader.SetGlobalTexture(PaintId, paint);
+            Shader.SetGlobalTexture(SkinId, skin);
+            Shader.SetGlobalTexture(SlopeId, slope);
+            Shader.SetGlobalTexture(CardsId, cards);
             Shader.SetGlobalTexture(NoiseId, noise);
             Shader.SetGlobalFloat(CloudsId, 1);
             Player = new Vector3(0, -999, 0);
@@ -41,7 +46,7 @@ namespace SplitRush
 
         private void OnDisable()
         {
-            foreach (var t in new Texture[] { paint, noise })
+            foreach (var t in new Texture[] { skin, slope, cards, noise })
                 if (Application.isPlaying) Destroy(t);
                 else DestroyImmediate(t);
         }
@@ -63,32 +68,62 @@ namespace SplitRush
         }
 
         /// <summary>
-        /// Colour and height arrive as two tall pictures with one square per surface. The height goes next to its colour,
-        /// so one lookup gets both.
+        /// Two tall pictures with one square per surface, from the top down. The brightness of the second goes next to the
+        /// colours of the first, so one lookup gets both.
         /// </summary>
-        private static Texture2DArray LoadPaint()
+        private static Color32[] Pair(string colours, string alphas, int layers)
         {
-            Color32[] colour = Picture("Paint"), height = Picture("PaintBumps");
-            var array = new Texture2DArray(Tile, Tile, Layers, TextureFormat.RGBA32, true, true)
+            Color32[] colour = Picture(colours), alpha = Picture(alphas), all = new Color32[colour.Length];
+            int rows = layers * Tile;
+            for (int y = 0; y < rows; y++)
             {
-                name = "Paint", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4, hideFlags = HideFlags.DontSave,
-            };
-            var layer = new Color32[Tile * Tile];
-            for (int n = 0; n < Layers; n++)
+                // Unity reads pictures from the bottom up.
+                int from = (rows - 1 - y) * Tile, to = y * Tile;
+                for (int x = 0; x < Tile; x++)
+                {
+                    var c = colour[from + x];
+                    c.a = alpha[from + x].r;
+                    all[to + x] = c;
+                }
+            }
+            return all;
+        }
+
+        /// <summary>Works out slopes, gloss and shade from the heights next to the colours, as in src/render/surfaces.ts.</summary>
+        private static Color32[] Slopes(Color32[] skin)
+        {
+            const int mask = Tile - 1;
+            var all = new Color32[skin.Length];
+            var h = new int[Tile * Tile];
+            for (int start = 0; start < skin.Length; start += h.Length)
             {
+                for (int i = 0; i < h.Length; i++) h[i] = skin[start + i].a;
                 for (int y = 0; y < Tile; y++)
                 {
-                    // Unity reads pictures from the bottom up. The surfaces are listed from the top down.
-                    int from = (Layers * Tile - 1 - (n * Tile + y)) * Tile;
+                    int row = y * Tile, up = (y - 1 & mask) * Tile, down = (y + 1 & mask) * Tile;
+                    int up5 = (y - 5 & mask) * Tile, down5 = (y + 5 & mask) * Tile, up11 = (y - 11 & mask) * Tile, down11 = (y + 11 & mask) * Tile;
                     for (int x = 0; x < Tile; x++)
                     {
-                        var c = colour[from + x];
-                        c.a = height[from + x].r;
-                        layer[y * Tile + x] = c;
+                        int here = h[row + x], left = x - 1 & mask, right = x + 1 & mask, left11 = x - 11 & mask, right11 = x + 11 & mask;
+                        int a = h[up + left], b = h[up + right], c = h[down + left], d = h[down + right];
+                        float dx = h[row + left] - h[row + right] + (a - b + c - d) * 0.5f, dy = h[up + x] - h[down + x] + (a - c + b - d) * 0.5f;
+                        // Lower than its surroundings means shaded and dusty.
+                        int around = h[row + (x - 5 & mask)] + h[row + (x + 5 & mask)] + h[up5 + x] + h[down5 + x] + h[up11 + left11] + h[down11 + right11] + h[down11 + left11] + h[up11 + right11];
+                        float dip = Mathf.Max(0, around * 0.125f - here);
+                        all[start + row + x] = new Color32((byte)Mathf.Clamp(128 + dx, 0, 255), (byte)Mathf.Clamp(128 + dy, 0, 255), (byte)Mathf.Clamp(128 + (128 - here) * 0.4f + dip * 0.5f, 0, 255), (byte)Mathf.Max(60, 255 - dip * 2.2f));
                     }
                 }
-                array.SetPixels32(layer, n);
             }
+            return all;
+        }
+
+        private static Texture2DArray Stack(string name, Color32[] all, int layers, TextureWrapMode wrap)
+        {
+            var array = new Texture2DArray(Tile, Tile, layers, TextureFormat.RGBA32, true, true)
+            {
+                name = name, wrapMode = wrap, filterMode = FilterMode.Trilinear, anisoLevel = 4, hideFlags = HideFlags.DontSave,
+            };
+            for (int n = 0; n < layers; n++) array.SetPixelData(all, 0, n, n * Tile * Tile);
             array.Apply(true, true);
             return array;
         }

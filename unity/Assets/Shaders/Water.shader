@@ -1,12 +1,19 @@
-// Cartoon water: drifting rings of foam, ripples that mirror the sky, and sun glitter.
+// Water that mirrors the sky, with ripples, sun glitter and white water where it falls.
 Shader "Split Rush/Water"
 {
-    Properties { _Flow ("Flow", Float) = 0.12 }
+    Properties
+    {
+        _Flow ("Flow", Float) = 0.12
+        _Deep ("Deep", Color) = (0.055, 0.29, 0.36, 1)
+        _Shallow ("Shallow", Color) = (0.18, 0.55, 0.56, 1)
+    }
     HLSLINCLUDE
-    #include "Paint.hlsl"
+    #include "Surface.hlsl"
 
     CBUFFER_START(UnityPerMaterial)
         float _Flow;
+        half4 _Deep;
+        half4 _Shallow;
     CBUFFER_END
 
     struct Attributes { float4 position : POSITION; float2 uv : TEXCOORD0; };
@@ -33,56 +40,36 @@ Shader "Split Rush/Water"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
-            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
 
-            float Hash(float2 p) { return frac(sin(dot(p, float2(41.3, 289.1))) * 43758.5); }
+            half4 Noise(float2 p) { return SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, p); }
 
-            float Cell(float2 p)
-            {
-                float2 i = floor(p), f = frac(p);
-                float d = 1.0;
-                for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
-                {
-                    float2 o = float2(x, y);
-                    float2 c = o + 0.5 + 0.4 * sin(_RushTime * 1.3 + 6.28 * float2(Hash(i + o), Hash(i + o + 7.0))) - f;
-                    d = min(d, dot(c, c));
-                }
-                return sqrt(d);
-            }
-
-            // Slope of the ripples: two sets of waves crossing each other.
+            // Slope of the ripples: three sets of waves crossing each other.
             float2 Ripples(float2 p)
             {
-                float2 a = SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, p / 23.0 + _RushTime * float2(0.021, 0.013)).gb;
-                float2 b = SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, p.yx / 9.0 - _RushTime * float2(0.034, 0.019)).gb;
-                return a + b.yx - 1.0;
+                float2 a = Noise(p / 31.0 + _RushTime * float2(0.017, 0.011)).gb, b = Noise(p.yx / 11.0 - _RushTime * float2(0.031, 0.018)).gb, c = Noise(p / 4.3 + _RushTime * float2(-0.05, 0.043)).gb;
+                return a * 0.9 + b.yx * 0.7 + c * 0.4 - 1.0;
             }
 
             half4 Frag(Varyings i) : SV_Target
             {
-                float2 q = i.q.xy;
-                // Only flat water mirrors the sky. Waterfalls stay foamy.
-                float flat = smoothstep(0.6, 0.9, abs(normalize(cross(ddx(i.world), ddy(i.world))).y));
-                float a = Cell(q * lerp(1.0, 2.8, flat) + float2(0.0, -_RushTime * _Flow)), b = Cell(q * 0.31 + float2(3.0, -_RushTime * _Flow * 0.5));
-                half3 colour = lerp(half3(0.03, 0.36, 0.56), half3(0.12, 0.66, 0.72), smoothstep(0.2, 0.7, b));
-                float soft = clamp(fwidth(q.x) + fwidth(q.y), 0.02, 1.0);
-                float foam = smoothstep(0.66 + flat * 0.05 - soft * 0.4, 0.68 + flat * 0.07 + soft, a) * lerp(0.8, 0.6, flat) * (1.0 - smoothstep(0.25, 0.9, soft));
-
-                Light sun = GetMainLight(TransformWorldToShadowCoord(i.world), i.world, half4(1, 1, 1, 1));
-                half open = sun.shadowAttenuation * CloudLight(i.world);
-                colour = lerp(colour, half3(0.93, 0.98, 0.95), foam) * lerp(half3(0.55, 0.62, 0.78), 1.0, open);
-
+                // Only flat water mirrors the sky.
+                float level = smoothstep(0.6, 0.9, abs(normalize(cross(ddx(i.world), ddy(i.world))).y));
                 float3 eye = normalize(_WorldSpaceCameraPos - i.world);
-                float2 slope = Ripples(i.world.xz) * flat;
-                float3 normal = normalize(float3(slope.x * 0.35, 1.0, slope.y * 0.35));
+                float2 slope = Ripples(i.world.xz) * (level / (1.0 + i.q.z / 260.0));
+                float3 normal = normalize(float3(slope.x * 0.42, 1.0, slope.y * 0.42));
+                half open = CloudLight(i.world);
+                half3 colour = lerp(_Deep.rgb, _Shallow.rgb, smoothstep(0.35, 0.65, Noise(i.world.xz / 210.0).r) * 0.5 + slope.x * 0.25) * (0.55 + 0.45 * open);
                 float3 mirror = reflect(-eye, normal);
                 mirror.y = abs(mirror.y);
-                float glance = 0.06 + 0.7 * pow(1.0 - saturate(dot(normal, eye)), 4.0);
-                colour = lerp(colour, SkyAt(mirror), glance * flat * (1.0 - foam * 0.6));
+                float glance = 0.03 + 0.97 * pow(1.0 - saturate(dot(normal, eye)), 5.0);
+                colour = lerp(colour, Mirrored(mirror, 0.08), glance * level);
                 // Glitter where the ripples catch the sun.
-                float3 rough = normalize(float3(slope.x, 1.0, slope.y));
-                colour += sun.color * (smoothstep(0.985, 0.995, dot(reflect(-eye, rough), sun.direction)) * open * flat * 0.9);
+                colour += half3(1.0, 0.93, 0.8) * (min(pow(saturate(dot(normal, normalize(eye + SunWay()))), 480.0) * 26.0, 12.0) * level * open);
+                // Fast and falling water breaks up into white.
+                float2 q = i.q.xy;
+                float run = _RushTime * _Flow;
+                float froth = Noise(q * float2(0.16, 0.05) + float2(0.0, -run * 0.06)).r * 0.6 + Noise(q * float2(0.5, 0.13) + float2(0.3, -run * 0.15)).a * 0.6;
+                colour = lerp(colour, half3(0.86, 0.93, 0.97), smoothstep(0.62, 0.86, froth + (1.0 - level) * 0.24) * step(0.5, _Flow) * 0.9);
                 return half4(Haze(colour, i.q.z, i.world), 1);
             }
             ENDHLSL

@@ -15,9 +15,10 @@ namespace SplitRush.Editing
         [Serializable]
         public sealed class Paint
         {
-            public string kind, colour, emissive, map, bumps, grain;
-            public float glow, force, sway, bounce, near, far, flow, width;
-            public bool soft, painted, twoSided, fog, receive;
+            public string kind, colour, emissive, map, bumps, deep, shallow;
+            public int grain;
+            public float glow, force, coat, sway, bounce, near, far, flow;
+            public bool glowMap, soft, painted, twoSided, fog, receive, cut;
         }
         [Serializable] public sealed class Thing { public int mesh, material; public float[] at; public bool cast; public string tag, name; }
         [Serializable] public sealed class Group { public int mesh, material, start, count; public float reach; public bool cast; }

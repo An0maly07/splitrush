@@ -1,13 +1,14 @@
-#ifndef SPLITRUSH_TOON_INPUT_INCLUDED
-#define SPLITRUSH_TOON_INPUT_INCLUDED
+#ifndef SPLITRUSH_SOLID_INPUT_INCLUDED
+#define SPLITRUSH_SOLID_INPUT_INCLUDED
 
-#include "Paint.hlsl"
+#include "Surface.hlsl"
 
 CBUFFER_START(UnityPerMaterial)
     float4 _BaseMap_ST;
     float4 _BumpMap_ST;
     half4 _Color;
     half4 _Emission;
+    float _GlowMap;
     float _Grain;
     float _Force;
     float _Sway;
@@ -18,7 +19,8 @@ CBUFFER_START(UnityPerMaterial)
     half _Receive;
     half _Haze;
     float _Cull;
-    float _Gloss;
+    float _Mask;
+    float _Coat;
 CBUFFER_END
 
 TEXTURE2D(_BaseMap);
@@ -30,8 +32,9 @@ struct Attributes
 {
     float4 position : POSITION;
     float3 normal : NORMAL;
-    // Colour as painted, and which surface it is painted on.
+    // Its colour, and which surface it has.
     float4 colour : COLOR;
+    // Where it is on its picture. For leaves, x also says which picture. For fur, x is how long it is here.
     float2 uv : TEXCOORD0;
     // Ground only. x: how hilly, y: metres to a sandy track, z: metres above the nearest lake.
     float3 lie : TEXCOORD1;
@@ -62,5 +65,8 @@ float3 WorldPoint(float3 p)
     return TransformObjectToWorld(p);
 #endif
 }
+
+// One picture of leaves. Alpha is how solid it is.
+half4 Leaf(float2 card) { return SAMPLE_TEXTURE2D_ARRAY(_RushCards, sampler_RushCards, float2(frac(card.x), card.y), floor(card.x * 0.5)); }
 
 #endif

@@ -13,7 +13,7 @@ Shader "Split Rush/Bubble"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
-            #include "Paint.hlsl"
+            #include "Surface.hlsl"
 
             struct Attributes { float4 position : POSITION; float3 normal : NORMAL; };
             struct Varyings { float4 position : SV_POSITION; float2 rim : TEXCOORD0; };
@@ -31,8 +31,10 @@ Shader "Split Rush/Bubble"
 
             half4 Frag(Varyings i) : SV_Target
             {
-                half3 c = lerp(half3(0.45, 0.92, 0.88), half3(0.85, 0.75, 1.0), 0.5 + 0.5 * sin(i.rim.y * 2.0));
-                return half4(SRGBToLinear(c), 0.12 + step(0.62, i.rim.x) * 0.55);
+                // A thin film: rainbow colours and the sky mirrored at the edge.
+                half3 film = 0.5 + 0.5 * cos(6.2832 * (i.rim.x * 1.4 + i.rim.y * 0.12 + _RushTime * 0.05 + float3(0.0, 0.33, 0.67)));
+                half edge = pow(i.rim.x, 2.5);
+                return half4(lerp(half3(0.75, 0.92, 1.0), film, 0.45) * (0.8 + edge * 0.5), 0.06 + edge * 0.8);
             }
             ENDHLSL
         }

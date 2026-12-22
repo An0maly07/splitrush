@@ -21,12 +21,10 @@ namespace SplitRush.Editing
         public const string Out = "Assets/Generated";
         public const string ScenePath = Out + "/SpringHollow.unity";
         private const string Art = "Assets/Art/", WebOut = "Builds/Web";
-        /// <summary>Surfaces in Paint.bytes, from the top.</summary>
-        private static readonly string[] Surfaces = { "paint", "grass", "leaf", "bark", "fur", "knit", "feather", "brick", "cap", "rock", "plank", "asphalt", "sand", "rubber" };
         /// <summary>The small plants around the camera: copies, metres across, smallest, largest, patchiness.</summary>
         private static readonly float[][] Plants =
         {
-            new[] { 2600, 130, 0.8f, 1.7f, -1.1f }, new[] { 170, 120, 1, 1.8f, 0.1f }, new[] { 170, 120, 1, 1.8f, 0.1f }, new[] { 170, 120, 1, 1.8f, 0.1f },
+            new[] { 5200, 110, 0.7f, 1.5f, -1.3f }, new[] { 170, 120, 1, 1.8f, 0.1f }, new[] { 170, 120, 1, 1.8f, 0.1f }, new[] { 170, 120, 1, 1.8f, 0.1f },
             new[] { 36, 190, 0.5f, 1.4f, 0.3f }, new[] { 36, 190, 0.5f, 1.4f, 0.3f },
         };
 
@@ -103,7 +101,7 @@ namespace SplitRush.Editing
             PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.None;
 
-GraphicsSettings.lightsUseLinearIntensity = true;
+            GraphicsSettings.lightsUseLinearIntensity = true;
             var plain = Renderer("Renderer", false);
             var shaded = Renderer("Renderer with soft shade", true);
             var levels = new[]
@@ -177,7 +175,7 @@ GraphicsSettings.lightsUseLinearIntensity = true;
             return urp;
         }
 
-        /// <summary>What is laid over the finished picture: glow, richer colour, darker corners, soft shade and the menu's blur.</summary>
+        /// <summary>What is laid over the finished picture: glow, the light of a camera, darker corners, soft shade and the menu's blur.</summary>
         private static VolumeProfile Effects()
         {
             var all = Save(ScriptableObject.CreateInstance<VolumeProfile>(), "Effects.asset");
@@ -189,17 +187,14 @@ GraphicsSettings.lightsUseLinearIntensity = true;
                 return c;
             }
             var bloom = Add<Bloom>();
-            bloom.threshold.value = 1.05f;
-            bloom.intensity.value = 0.55f;
+            bloom.threshold.value = 1.2f;
+            bloom.intensity.value = 0.3f;
             bloom.scatter.value = 0.62f;
             bloom.clamp.value = 8;
-            var colour = Add<ColorAdjustments>();
-            colour.contrast.value = 7;
-            colour.saturation.value = 13;
-            Add<WhiteBalance>().temperature.value = 5;
+            Add<Tonemapping>().mode.value = TonemappingMode.Neutral;
             var corners = Add<Vignette>();
-            corners.color.value = new Color(0.1f, 0.08f, 0.3f);
-            corners.intensity.value = 0.2f;
+            corners.color.value = Color.black;
+            corners.intensity.value = 0.16f;
             corners.smoothness.value = 0.5f;
             var blur = Add<DepthOfField>();
             blur.mode.value = DepthOfFieldMode.Gaussian;
@@ -240,13 +235,19 @@ GraphicsSettings.lightsUseLinearIntensity = true;
 
         private static Material Material(World.Paint p, int number)
         {
-            string shader = p.kind switch { "water" => "Water", "outline" => "Outline", "flat" => "Flat", _ => "Toon" };
-            var m = New(shader, $"{number:00} {p.kind} {p.grain}{p.map}".Trim());
-            if (shader == "Water") m.SetFloat("_Flow", p.flow);
+            string shader = p.kind switch { "water" => "Water", "fur" => "Fur", "flat" => "Flat", _ => "Solid" };
+            var m = New(shader, $"{number:00} {p.kind} {p.map}".Trim());
+            if (shader == "Water")
+            {
+                m.SetFloat("_Flow", p.flow);
+                m.SetColor("_Deep", Flip.Hex(p.deep));
+                m.SetColor("_Shallow", Flip.Hex(p.shallow));
+            }
             else m.SetColor("_Color", Flip.Hex(p.colour));
-            if (shader == "Outline") m.SetFloat("_Width", p.width);
+            // How shiny the varnish is, or how long the fur.
+            if (shader is "Solid" or "Fur") m.SetFloat("_Coat", p.coat);
             if (p.map != "") m.SetTexture("_BaseMap", Load<Texture2D>($"{Art}Textures/{p.map}.png"));
-            if (shader == "Toon")
+            if (shader == "Solid")
             {
                 void Switch(string keyword, string property, bool on)
                 {
@@ -257,11 +258,13 @@ GraphicsSettings.lightsUseLinearIntensity = true;
                 Switch("_LAND", null, p.kind == "land");
                 Switch("_WOBBLY", "_Wobbly", p.kind == "wobbly");
                 Switch("_MAP", "_UseMap", p.map != "");
+                Switch("_CUTOUT", "_Mask", p.cut);
                 Switch("_BUMPS", "_UseBumps", p.bumps != "");
                 if (p.bumps != "") m.SetTexture("_BumpMap", Load<Texture2D>($"{Art}Textures/{p.bumps}.png"));
                 // The shader takes the glow as it is, without converting it.
                 m.SetColor("_Emission", Flip.Hex(p.emissive).linear * p.glow);
-                m.SetFloat("_Grain", Mathf.Max(0, Array.IndexOf(Surfaces, p.grain)));
+                m.SetFloat("_GlowMap", p.glowMap ? 1 : 0);
+                m.SetFloat("_Grain", p.grain);
                 m.SetFloat("_Force", p.force);
                 m.SetFloat("_Sway", p.sway);
                 m.SetFloat("_Bounce", p.bounce);
@@ -272,7 +275,7 @@ GraphicsSettings.lightsUseLinearIntensity = true;
                 m.SetFloat("_Haze", p.fog ? 1 : 0);
                 m.SetFloat("_Cull", (float)(p.twoSided ? CullMode.Off : CullMode.Back));
             }
-            m.enableInstancing = shader == "Toon";
+            m.enableInstancing = shader is "Solid" or "Fur";
             return SaveMaterial(m);
         }
 
@@ -326,8 +329,8 @@ GraphicsSettings.lightsUseLinearIntensity = true;
 
             var sun = new GameObject("Sun", typeof(Light)).GetComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = Flip.Hex("#FFE9BF");
-            sun.intensity = 2.4f;
+            sun.color = Flip.Hex("#FFF0D8");
+            sun.intensity = 3.6f;
             sun.shadows = LightShadows.Soft;
             sun.transform.rotation = Quaternion.LookRotation(-Flip.Point(48, 56, -34));
             RenderSettings.sun = sun;
@@ -364,11 +367,11 @@ GraphicsSettings.lightsUseLinearIntensity = true;
             view.disc = Save(Disc(1.35f, 24), "Disc.asset");
             view.ball = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
             var shade = New("Flat", "Shadow");
-            shade.SetColor("_Color", new Color(Tint.Ink.r, Tint.Ink.g, Tint.Ink.b, 0.28f));
+            shade.SetColor("_Color", new Color(0.043f, 0.051f, 0.078f, 0.3f));
             view.shadowMaterial = SaveMaterial(shade);
             view.bubbleMaterial = SaveMaterial(New("Bubble", "Bubble"));
             Directory.CreateDirectory(Out + "/Racers");
-            view.racers = world.All.rigs.Select((r, i) => Racer(r, props["Balloon" + i], meshes, materials)).ToArray();
+            view.racers = world.All.rigs.Select((r, i) => Racer(world, r, props["Balloon" + i], meshes, materials)).ToArray();
 
             var sounds = new GameObject("Sounds").AddComponent<Sounds>();
             sounds.music = new GameObject("Music").AddComponent<Music>();
@@ -443,10 +446,11 @@ GraphicsSettings.lightsUseLinearIntensity = true;
             groves.SetActive(true);
         }
 
-        private static RacerRig Racer(World.Rig r, World.Thing balloon, Mesh[] meshes, Material[] materials)
+        private static RacerRig Racer(World world, World.Rig r, World.Thing balloon, Mesh[] meshes, Material[] materials)
         {
             var parts = new Transform[r.joints.Length];
-            var outlines = new List<Renderer>();
+            var furs = new List<RacerRig.Fur>();
+            var under = materials[Array.FindIndex(world.All.materials, m => m.kind == "solid" && m.coat > 0 && m.map == "")];
             for (int i = 0; i < parts.Length; i++)
             {
                 var j = r.joints[i];
@@ -454,7 +458,14 @@ GraphicsSettings.lightsUseLinearIntensity = true;
                 t.localPosition = Point(j.p, 0);
                 t.localRotation = Flip.XYZ(j.r[0], j.r[1], j.r[2]);
                 t.localScale = new Vector3(j.s[0], j.s[1], j.s[2]);
-                if (j.mesh >= 0 && t.GetComponent<MeshRenderer>().sharedMaterial.HasProperty("_Width")) outlines.Add(t.GetComponent<Renderer>());
+                if (j.mesh >= 0 && world.All.materials[j.material].kind == "fur")
+                {
+                    // Fur is drawn in layers by KartView. The shape itself only throws its shadow.
+                    furs.Add(new RacerRig.Fur { at = t, mesh = meshes[j.mesh], material = materials[j.material] });
+                    var skin = t.GetComponent<MeshRenderer>();
+                    skin.sharedMaterial = under;
+                    skin.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+                }
                 parts[i] = t;
             }
             Transform[] With(params string[] roles) => parts.Where((_, i) => roles.Contains(r.joints[i].role)).ToArray();
@@ -472,7 +483,7 @@ GraphicsSettings.lightsUseLinearIntensity = true;
             rig.neck = With("neck").FirstOrDefault();
             var spins = With("spin");
             rig.wheels = With("front", "back").Select(p => new RacerRig.Wheel { pivot = p, spin = spins.First(s => s.IsChildOf(p)), front = p.name == "front" }).ToArray();
-            rig.outlines = outlines.ToArray();
+            rig.furs = furs.ToArray();
             rig.balloon = Piece("Balloon", parts[0], meshes[balloon.mesh], materials[balloon.material], balloon.cast).transform;
             var prefab = PrefabUtility.SaveAsPrefabAsset(parts[0].gameObject, $"{Out}/Racers/{r.id}.prefab");
             Object.DestroyImmediate(parts[0].gameObject);

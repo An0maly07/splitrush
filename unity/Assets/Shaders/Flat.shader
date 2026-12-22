@@ -18,7 +18,7 @@ Shader "Split Rush/Flat"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
-            #include "Paint.hlsl"
+            #include "Surface.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;

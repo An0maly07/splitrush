@@ -99,6 +99,7 @@ namespace SplitRush
             // Shadows can fall into the picture from a little outside it.
             Look.ShadowReach = urp.shadowDistance + 20;
             lens.renderPostProcessing = Level > Quality.Low;
+            KartView.Rich = Level > Quality.Low;
             bloom.active = Glow;
             corners.active = Rich && Shade;
             depth.active = Rich && Blur && posing;

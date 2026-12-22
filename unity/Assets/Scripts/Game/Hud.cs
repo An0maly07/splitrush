@@ -403,7 +403,7 @@ namespace SplitRush
 
         private void Rushing(Kart me, float dt)
         {
-            float want = me.Finished > 0 ? 0 : me.Boost > 0 ? 1 : me.Effort > Tune.TopSpeed * 0.9 ? 0.22f : 0;
+            float want = me.Finished > 0 ? 0 : me.Boost > 0 ? 0.4f : me.Effort > Tune.TopSpeed * 0.9 ? 0.08f : 0;
             var c = lines.color;
             c.a = Mathf.MoveTowards(c.a, want, dt / 0.2f);
             lines.color = c;

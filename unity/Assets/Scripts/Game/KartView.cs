@@ -1,5 +1,6 @@
 using SplitRush.Sim;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace SplitRush
 {
@@ -7,6 +8,10 @@ namespace SplitRush
     public sealed class KartView
     {
         public readonly RacerRig Rig;
+        /// <summary>Never hides a kart that is in the way of the player's own. For test pictures.</summary>
+        public static bool Filming;
+        /// <summary>Whether fur is drawn strand by strand up close.</summary>
+        public static bool Rich = true;
         /// <summary>How flat the kart is squashed. Kick the speed to make it jiggle.</summary>
         public float SquashSpeed, HeaveSpeed;
         /// <summary>Seconds left of the hat flying off, an arm throwing, and cheering.</summary>
@@ -21,6 +26,9 @@ namespace SplitRush
         private readonly Puffs puffs;
         private readonly Transform root, shadow, bubble;
         private readonly Vector3 driverRest;
+        private readonly Renderer[] parts;
+        private readonly Matrix4x4[] coats = new Matrix4x4[RacerRig.Coats];
+        private bool casts = true;
         private float squash, heave, droop, droopSpeed, stretch, stretchSpeed, roll, bank, camber, pitch, balloonOut, neckLean, neckLength = 1, wheelTurn;
 
         public KartView(RacerRig prefab, Transform parent, Track track, Puffs puffs, Mesh disc, Mesh ball, Material shadowMaterial, Material bubbleMaterial)
@@ -34,6 +42,8 @@ namespace SplitRush
             bubble = Piece("Bubble", ball, bubbleMaterial, parent);
             bubble.localScale = Vector3.one * 4.1f;
             Rig.balloon.SetParent(parent, false);
+            // The shapes under the fur are only there for their shadows.
+            parts = System.Array.FindAll(Rig.GetComponentsInChildren<Renderer>(true), r => r.shadowCastingMode != ShadowCastingMode.Off);
         }
 
         private static Transform Piece(string name, Mesh mesh, Material material, Transform parent)
@@ -43,7 +53,7 @@ namespace SplitRush
             o.GetComponent<MeshFilter>().sharedMesh = mesh;
             var r = o.GetComponent<MeshRenderer>();
             r.sharedMaterial = material;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.shadowCastingMode = ShadowCastingMode.Off;
             return o.transform;
         }
 
@@ -91,10 +101,11 @@ namespace SplitRush
             Driver(k, race, time, dt, steer, boost);
             Extras(k, time, dt, x, y, z, nose);
 
-            // Skip ink lines on far karts, and karts that would fill the lens.
+            // Skip karts that would fill the lens.
             float lens = Vector3.Distance(eye, root.position);
-            foreach (var o in Rig.outlines) o.enabled = lens < (Look.Detail < 1 ? 22 : 60);
-            root.gameObject.SetActive(lens > 2.6f && !Blocks(eye, lens));
+            bool seen = Filming || lens > 2.6f && !Blocks(eye, lens);
+            root.gameObject.SetActive(seen);
+            if (seen) Fur(lens);
             Trails(k, time, x, y, z, Heading - slide, dt);
         }
 
@@ -200,6 +211,25 @@ namespace SplitRush
             }
             bubble.gameObject.SetActive(k.Shield > 0 && (k.Shield > 1.5 || Mathf.Sin(time * 22) > 0));
             bubble.position = Flip.Point(x, y + 1.15, z);
+        }
+
+        /// <summary>Draws the fur, thinner further away, and drops the shadows of far karts.</summary>
+        private void Fur(float lens)
+        {
+            // On low quality fur is a single smooth coat.
+            int count = !Rich ? 1 : lens < 13 ? RacerRig.Coats : lens < 26 ? RacerRig.Coats / 2 : lens < 60 ? 3 : 1;
+            foreach (var f in Rig.furs)
+            {
+                var at = f.at.localToWorldMatrix;
+                for (int i = 0; i < count; i++) coats[i] = at;
+                var how = new RenderParams(f.material) { worldBounds = new Bounds(root.position, Vector3.one * 8), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
+                Graphics.RenderMeshInstanced(how, f.mesh, 0, coats, count);
+            }
+            if (casts == lens < 45) return;
+            casts = !casts;
+            foreach (var p in parts)
+                if (p.shadowCastingMode == ShadowCastingMode.ShadowsOnly) p.enabled = casts;
+                else p.shadowCastingMode = casts ? ShadowCastingMode.On : ShadowCastingMode.Off;
         }
 
         /// <summary>Is this kart between the lens and the player's kart?</summary>

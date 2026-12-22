@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -23,6 +24,9 @@ namespace SplitRush
             ("lake", new Vector3(560, 26, 470), new Vector3(400, 0, 590)), ("sunward", new Vector3(20, 9, -40), new Vector3(102, 66, -98)),
             ("pond", new Vector3(-60, 14, -40), new Vector3(-142, 0, 52)), ("island", new Vector3(-120, 190, -520), new Vector3(560, 20, 260)),
         };
+
+        /// <summary>Where the lens stands around a driver, in the kart's own axes.</summary>
+        private static readonly (string name, Vector3 from)[] Closeups = { ("front", new Vector3(1.2f, 1.9f, 3.9f)), ("side", new Vector3(-4, 1.7f, 0.6f)), ("back", new Vector3(1.4f, 2.4f, -4)) };
 
         public string folder;
         public Action done;
@@ -47,6 +51,17 @@ namespace SplitRush
             yield return Shoot("menu");
             game.Begin(false);
             game.Race.Autopilot(0);
+            // Every driver from close by, from the front, the side and behind.
+            KartView.Filming = true;
+            var seen = new HashSet<string>();
+            foreach (var rig in view.GetComponentsInChildren<RacerRig>())
+            {
+                if (!seen.Add(rig.character)) continue;
+                foreach (var (side, from) in Closeups)
+                    yield return From(rig.character + "-" + side, rig.transform.TransformPoint(from), rig.transform.TransformPoint(new Vector3(0, 1.15f, 0.1f)));
+            }
+            fixedView = null;
+            KartView.Filming = false;
             foreach (var (name, at) in Drive)
             {
                 while (game.Race.Time < at) yield return null;
@@ -54,13 +69,19 @@ namespace SplitRush
             }
             foreach (var (name, from, to) in Views)
             {
-                fixedView = (from, to);
-                // The lens moves at the start of the next frame.
-                yield return null;
-                yield return Shoot(name);
+                yield return From(name, Flip.Point(from), Flip.Point(to));
             }
             Time.captureDeltaTime = 0;
             done();
+        }
+
+        private IEnumerator From(string name, Vector3 from, Vector3 to)
+        {
+            fixedView = (from, to);
+            // The lens moves at the start of the next frame, and fur gets thicker on the one after.
+            yield return null;
+            yield return null;
+            yield return Shoot(name);
         }
 
         private IEnumerator Shoot(string name)
@@ -73,8 +94,8 @@ namespace SplitRush
         private void Update()
         {
             if (!(fixedView is var (from, to))) return;
-            view.cam.transform.position = Flip.Point(from);
-            view.cam.transform.LookAt(Flip.Point(to));
+            view.cam.transform.position = from;
+            view.cam.transform.LookAt(to);
             Look.Share(view.cam.transform.position);
         }
 
