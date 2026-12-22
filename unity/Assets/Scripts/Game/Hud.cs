@@ -15,11 +15,11 @@ namespace SplitRush
             "<b>W</b> or up: accelerate     <b>S</b> or down: brake and reverse\n<b>A D</b> or left and right: steer     <b>Space</b> or Shift: hop and drift\n" +
             "<b>E</b> or X: use item     <b>F</b> or Z: throw it the other way\n<b>Q</b> or C: look behind     <b>R</b>: back to the road\n<b>P</b> or Esc: pause     <b>M</b>: sound on or off\n\n" +
             "Hold drift while turning. Sparks go teal, tangerine, then lilac. Let go for a bigger boost each time.\n\nTap drift in the air for a trick, and land with a boost.\n\n" +
-            "Start holding the gas just as the countdown reaches 1.\n\nFizz drops raise your top speed, up to 10. A bonk costs you 3.\n\n" +
+            "Start holding the gas just as the countdown reaches 1.\n\nHorsepower sets how fast everyone goes. At 150 it is quick. At 200, start your drifts early.\n\n" +
             "You can leave the road anywhere. Grass is slow, sandy tracks and lakes are quicker, and a boost ignores all of it.";
 
         public Font title, body;
-        public Texture2D round, drop, map, rush;
+        public Texture2D round, map, rush;
         /// <summary>Item pictures in the order of ItemId, and faces in the order the drivers line up on the menu.</summary>
         public Texture2D[] items = Array.Empty<Texture2D>(), faces = Array.Empty<Texture2D>();
         /// <summary>Where a point of the island lands on the map: across = x + y * X, down = z + w * Z.</summary>
@@ -33,15 +33,15 @@ namespace SplitRush
         private RectTransform menu, race, racing, paused, results, help, graphics, touch, stick, shoutBox;
         private Image[] driverButtons, levelButtons, qualityButtons, sharpButtons, viewButtons, effectButtons;
         private Image sound, itemRing;
-        private Text motto, best, place, ordinal, lap, time, itemName, coins, shout, caller, hint, wrong, song, counter, effectNote, verdict, rhyme;
-        private RawImage item, dropPicture, lines;
+        private Text motto, best, place, ordinal, lap, time, itemName, shout, caller, hint, wrong, song, counter, effectNote, verdict, rhyme;
+        private RawImage item, lines;
         private CanvasGroup callerBox, hintBox;
         private RectTransform back;
         private RectTransform[] dots;
         private Image[] dotFills;
         private readonly List<Image> rows = new List<Image>();
-        private float callLeft, shoutAge = 9, shoutTime = 1, stray, placePop, coinPop, itemPop;
-        private int shownPlace, shownCoins, shownItem;
+        private float callLeft, shoutAge = 9, shoutTime = 1, stray, placePop, itemPop;
+        private int shownPlace, shownItem;
         private string table;
 
         private static string Clock(double t) => $"{(int)(t / 60)}:{(t % 60).ToString("00.0", System.Globalization.CultureInfo.InvariantCulture)}";
@@ -67,7 +67,7 @@ namespace SplitRush
             BuildMenu();
             BuildSheets();
             BuildGraphics();
-            counter = kit.Label(kit.Sheet(transform, "Counter"), "Frames", Kit.BottomLeft, 22, 62, 260, 22, "", 15, Tint.Cream, TextAnchor.MiddleLeft, false, 2.5f);
+            counter = kit.Label(kit.Sheet(transform, "Counter"), "Frames", Kit.BottomLeft, 22, 14, 260, 22, "", 15, Tint.Cream, TextAnchor.MiddleLeft, false, 2.5f);
         }
 
         private void BuildMenu()
@@ -89,13 +89,12 @@ namespace SplitRush
                 kit.Label(driverButtons[i].transform, "Name", Kit.Bottom, 0, 5, 87, 20, game.view.racers[i].title, 12, Tint.Ink, TextAnchor.MiddleCenter);
             }
             motto = kit.Label(p, "Motto", Kit.TopLeft, 18, -148, 400, 24, "", 16, Tint.Ink);
-            kit.Label(p, "Speed", Kit.TopLeft, 18, -178, 380, 28, "Bot speed", 22, Tint.Ink, TextAnchor.MiddleLeft, true);
-            string[] levels = { "Gentle", "Quick", "Wild" };
-            levelButtons = new Image[levels.Length];
-            for (int i = 0; i < levels.Length; i++)
+            kit.Label(p, "Speed", Kit.TopLeft, 18, -178, 380, 28, "Horsepower", 22, Tint.Ink, TextAnchor.MiddleLeft, true);
+            levelButtons = new Image[Tune.Powers.Length];
+            for (int i = 0; i < levelButtons.Length; i++)
             {
-                var d = (Difficulty)i;
-                levelButtons[i] = kit.Button(p, levels[i], Kit.TopLeft, 16 + i * 135, -212, 128, 44, levels[i], 17, Tint.Cream, () => game.PickLevel(d));
+                int power = Tune.Powers[i];
+                levelButtons[i] = kit.Button(p, power + " horsepower", Kit.TopLeft, 16 + i * 101, -212, 95, 44, power.ToString(), 19, Tint.Cream, () => game.PickPower(power));
             }
             kit.Button(p, "Race", Kit.TopLeft, 16, -268, 398, 54, "Race Spring Hollow", 25, Tint.Lemon, () => game.Begin(false), true);
             kit.Button(p, "Explore", Kit.TopLeft, 16, -334, 398, 40, "Explore the island", 17, Tint.Cream, () => game.Begin(true));
@@ -135,9 +134,6 @@ namespace SplitRush
                 dotFills[i] = kit.Shape(ink.transform, "Fill", Kit.Middle, 0, 0, size - 5, size - 5, Color.white, size / 2);
                 dots[i] = ink.rectTransform;
             }
-
-            dropPicture = kit.Picture(race, "Fizz", Kit.BottomLeft, 22, 18, 40, 40, drop);
-            coins = kit.Label(race, "Fizz count", Kit.BottomLeft, 68, 16, 80, 44, "0", 36, Tint.Cream, TextAnchor.MiddleLeft, true, 4);
 
             shoutBox = kit.Box(race, "Shout", new Vector2(0.5f, 0.7f), 0, 0, 900, 130);
             shout = kit.Label(shoutBox, "Words", Kit.Middle, 0, 0, 900, 130, "", 118, Tint.Lemon, TextAnchor.MiddleCenter, true, 7);
@@ -272,10 +268,10 @@ namespace SplitRush
             {
                 case Screens.Menu:
                     for (int i = 0; i < driverButtons.Length; i++) driverButtons[i].color = i == game.Driver ? Tint.Lemon : Tint.Cream;
-                    for (int i = 0; i < levelButtons.Length; i++) levelButtons[i].color = i == (int)game.Level ? Tint.Teal : Tint.Cream;
+                    for (int i = 0; i < levelButtons.Length; i++) levelButtons[i].color = Tune.Powers[i] == game.Power ? Tint.Teal : Tint.Cream;
                     motto.text = game.view.racers[game.Driver].motto;
                     sound.GetComponentInChildren<Text>().text = game.sounds.Muted ? "Sound off" : "Sound on";
-                    best.text = game.Best > 0 ? $"Your best race: {Clock(game.Best)}" : "";
+                    best.text = game.Best > 0 ? $"Your best at {game.Power} horsepower: {Clock(game.Best)}" : "";
                     break;
                 case Screens.Paused:
                     string playing = game.sounds.music.Title;
@@ -294,7 +290,6 @@ namespace SplitRush
                 if (i < game.Field.Count) dotFills[i].color = game.Field[i].colour;
             }
             shownPlace = shownItem = 0;
-            shownCoins = -1;
             stray = callLeft = 0;
             shoutAge = 9;
             table = null;
@@ -382,15 +377,6 @@ namespace SplitRush
             lap.text = $"Lap {Mathf.Clamp(me.Lap, 1, game.Race.Laps)}/{game.Race.Laps}";
             time.text = Clock(me.Finished > 0 ? me.Finished : Math.Max(0, game.Race.Time));
 
-            if (me.Coins != shownCoins)
-            {
-                if (me.Coins > shownCoins && shownCoins >= 0) coinPop = 1;
-                shownCoins = me.Coins;
-                coins.text = me.Coins.ToString();
-                coins.color = me.Coins >= Items.CoinMax ? Tint.Lemon : Tint.Cream;
-            }
-            dropPicture.transform.localScale = Vector3.one * Pop(ref coinPop, dt);
-
             // The picture spins through the items before it settles on one.
             bool rolling = me.Roulette > 0;
             int now = rolling ? (int)(me.Roulette * 14) % Items.Count : (int)me.Item, key = now + (rolling ? 100 : 0) + 2;
@@ -408,7 +394,7 @@ namespace SplitRush
 
         private void Rushing(Kart me, float dt)
         {
-            float want = me.Finished > 0 ? 0 : me.Boost > 0 ? 1 : me.Speed > Tune.TopSpeed * 0.9 ? 0.22f : 0;
+            float want = me.Finished > 0 ? 0 : me.Boost > 0 ? 1 : me.Effort > Tune.TopSpeed * 0.9 ? 0.22f : 0;
             var c = lines.color;
             c.a = Mathf.MoveTowards(c.a, want, dt / 0.2f);
             lines.color = c;

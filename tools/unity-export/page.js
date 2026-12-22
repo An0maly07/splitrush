@@ -219,7 +219,6 @@ async function shapes() {
     c.fillStyle = clear;
     c.fillRect(-256, -256, 512, 512);
   });
-  pictures['Icons/drop.png'] = await svg(document.querySelector('#fizz svg').outerHTML, 96);
 }
 
 async function run() {
@@ -246,7 +245,6 @@ async function run() {
 
   const props = [], prop = (name, o, cast = true) => props.push({ name, mesh: mesh(o.geometry, name), material: material(o.material, false), cast });
   prop('Box', view.boxes);
-  prop('Drop', view.coins);
   prop('Goo', view.jellies);
   view.swirls.forEach((m, i) => prop(`Swirl${i}`, m));
   prop('Ring', view.blastRings[0], false);

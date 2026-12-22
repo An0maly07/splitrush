@@ -45,7 +45,6 @@ namespace SplitRush.Sim
             Boings = ${list('Mark', def.boings, (b) => [b.s, b.l])},
             Pads = ${list('Mark', def.pads, (b) => [b.s, b.l])},
             BoxRows = new double[] { ${def.boxRows.join(', ')} },
-            Coins = ${list('CoinRow', def.coins, (c) => [c.s, c.l, c.m, c.n])},
             Land = new LandDef
             {
                 Coast = ${land.coast},
@@ -60,7 +59,6 @@ ${land.trails.map((t) => `                    ${pairs(t)},`).join('\n')}
                 Beacon = new Spot2(${land.beacon.join(', ')}),
                 Kickers = ${list('Kicker', land.kickers, (k) => [k.x, k.z, k.yaw, k.len, k.hw, k.h])},
                 Boings = ${pairs(land.boings)},
-                Coins = ${list('CoinLine', land.coins, (c) => [c.x, c.z, c.yaw, c.n])},
             },
         };
     }
@@ -80,22 +78,21 @@ const KINDS = ['spiral', 'teal', 'pink', 'gold', 'cap', 'rock', 'house', 'hay', 
 for (const s of L.solids) put(KINDS.indexOf(s.kind), s.x, s.y, s.z, s.r, s.size, s.turn, s.tint);
 for (const b of track.boings) put(b.x, b.y, b.z);
 
-const TYPES = ['boing', 'launch', 'coin', 'guard', 'rescue', 'skipped', 'splash', 'hop', 'land', 'trick', 'pad', 'slip', 'wall', 'respawn', 'startBoost', 'startStall',
+const TYPES = ['boing', 'launch', 'guard', 'rescue', 'skipped', 'splash', 'hop', 'land', 'trick', 'pad', 'slip', 'wall', 'respawn', 'startBoost', 'startStall',
   'driftTier', 'driftBoost', 'bump', 'hit', 'blocked', 'box', 'gotItem', 'useItem', 'steal', 'lap', 'finish', 'count', 'overtake'];
 const ITEMS = ['spring', 'jelly', 'kazoo', 'bubble', 'swirl', 'copycat'];
-const LEVELS = ['easy', 'normal', 'hard'];
 const RACES = [
-  { seed: 7, bots: 8, difficulty: 'easy', players: 0, seconds: 260, wild: 0 }, { seed: 11, bots: 7, difficulty: 'normal', players: 1, seconds: 250, wild: 0.05 },
-  { seed: 23, bots: 7, difficulty: 'hard', players: 1, seconds: 250, wild: 0.3 }, { seed: 5, bots: 3, difficulty: 'normal', players: 1, roam: true, seconds: 300, wild: 1 }, { seed: 41, bots: 2, difficulty: 'hard', players: 1, seconds: 400, wild: 0.9 },
-  { seed: 31, bots: 0, difficulty: 'easy', players: 1, roam: true, seconds: 300, wild: 0.8 },
+  { seed: 7, bots: 8, power: 50, players: 0, seconds: 260, wild: 0 }, { seed: 11, bots: 7, power: 150, players: 1, seconds: 250, wild: 0.05 },
+  { seed: 23, bots: 7, power: 200, players: 1, seconds: 250, wild: 0.3 }, { seed: 5, bots: 3, power: 100, players: 1, roam: true, seconds: 300, wild: 1 }, { seed: 41, bots: 2, power: 150, players: 1, seconds: 400, wild: 0.9 },
+  { seed: 31, bots: 0, power: 200, players: 1, roam: true, seconds: 300, wild: 0.8 },
 ];
 const seen = {};
 put(RACES.length);
 for (const o of RACES) {
-  const race = new Race(track, { seed: o.seed, bots: o.bots, difficulty: o.difficulty, players: o.players, roam: !!o.roam }), ticks = Math.round(o.seconds / DT);
-  put(o.seed, o.bots, LEVELS.indexOf(o.difficulty), o.players, o.roam ? 1 : 0, ticks);
+  const race = new Race(track, { seed: o.seed, bots: o.bots, power: o.power, players: o.players, roam: !!o.roam }), ticks = Math.round(o.seconds / DT);
+  put(o.seed, o.bots, o.power, o.players, o.roam ? 1 : 0, ticks);
   // The person drives like a bot, with spells of steering, braking and hopping at random.
-  const rng = new Rng(o.seed * 101), hand = new Bot(new Rng(o.seed * 7), 'hard', 0);
+  const rng = new Rng(o.seed * 101), hand = new Bot(new Rng(o.seed * 7), 150, 0);
   let spell = 0, wild = false, r = {};
   for (let t = 0; t < ticks; t++) {
     let input = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, flip: false, look: false };
@@ -118,7 +115,7 @@ for (const o of RACES) {
       put(TYPES.indexOf(e.type), e.kart ?? -1, e.tier ?? e.lap ?? e.place ?? e.n ?? 0, e.other ?? e.by ?? -1, e.power ?? 0, e.item ? ITEMS.indexOf(e.item) : -1);
     }
     for (const k of race.karts) {
-      put(k.x, k.y, k.z, k.dir, k.yaw, k.speed, k.vy, k.kx, k.kz, k.slide, k.steer, k.drift, k.charge, k.boost, k.spin, k.sticky, k.dist, k.place, k.lap, k.finished, k.coins, k.item ? ITEMS.indexOf(k.item) : -1, k.spot.s, k.spot.l, k.spot.y);
+      put(k.x, k.y, k.z, k.dir, k.yaw, k.speed, k.vy, k.kx, k.kz, k.slide, k.steer, k.drift, k.charge, k.boost, k.spin, k.sticky, k.dist, k.place, k.lap, k.finished, k.item ? ITEMS.indexOf(k.item) : -1, k.spot.s, k.spot.l, k.spot.y);
     }
     put(race.jellies.length, race.swirls.length, race.blasts.length);
     for (const j of race.jellies) put(j.x, j.y, j.z, j.fly);

@@ -17,9 +17,9 @@ namespace SplitRush
         public UnityEngine.Rendering.Volume effects;
         /// <summary>The eight racers, in the order they line up on the menu.</summary>
         public RacerRig[] racers = Array.Empty<RacerRig>();
-        public Mesh box, drop, goo, ring, disc, ball;
+        public Mesh box, goo, ring, disc, ball;
         public Mesh[] swirl = Array.Empty<Mesh>();
-        public Material boxMaterial, dropMaterial, paintMaterial, ringMaterial, shadowMaterial, bubbleMaterial;
+        public Material boxMaterial, paintMaterial, ringMaterial, shadowMaterial, bubbleMaterial;
 
         public ChaseCamera Chase { get; private set; }
         private Track track;
@@ -103,14 +103,6 @@ namespace SplitRush
                 if (grow > 0) copies[n++] = Matrix4x4.TRS(Flip.Point(b.X, b.Y + 1.35 + Mathf.Sin(t * 3 + b.Id) * 0.18, b.Z), Flip.XYZ(0.25f, t * 1.6f + b.Id, 0.15f), Vector3.one * grow);
             }
             Show(box, boxMaterial, ref n);
-
-            foreach (var c in race.Coins)
-            {
-                if (c.Wait > 0 || n >= copies.Length) continue;
-                float s = (float)c.S, bob = Mathf.Sin(t * 4 + s * 0.6f), thin = 1.05f - bob * 0.07f;
-                copies[n++] = Matrix4x4.TRS(Flip.Point(c.X, c.Y + 1.15 + bob * 0.16, c.Z), Flip.Yaw(t * 3 + s * 0.25f), new Vector3(thin, 1.05f + bob * 0.09f, thin));
-            }
-            Show(drop, dropMaterial, ref n);
 
             foreach (var j in race.Jellies)
             {
@@ -198,7 +190,6 @@ namespace SplitRush
                     puffs.Burst(At(0.4), 24, new[] { Tint.Foam, Tint.Water, Tint.Teal }, 9, 1.1f, 0.7f, 13, false, 4);
                     s.SquashSpeed -= 4;
                     break;
-                case RaceEvent.Coin: puffs.Burst(At(1.3), 6, new[] { Tint.Lemon, Tint.Cream }, 5, 0.6f, 0.4f, 0, true); break;
                 case RaceEvent.Guard: s.SquashSpeed -= 2; break;
                 case RaceEvent.Rescue:
                     puffs.Burst(At(1), 26, new[] { Tint.Lilac, Tint.Cream, Tint.Teal }, 7, 1, 0.7f);

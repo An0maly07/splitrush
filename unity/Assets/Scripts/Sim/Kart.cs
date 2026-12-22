@@ -5,7 +5,8 @@ namespace SplitRush.Sim
     /// <summary>Every number that shapes how driving feels lives here.</summary>
     public static class Tune
     {
-        public const double TopSpeed = 58, Accel = 34, Brake = 80, Coast = 14, Reverse = 15;
+        /// <summary>Top speed is in metres a second, at 150 horsepower.</summary>
+        public const double TopSpeed = 60, Accel = 34, Brake = 80, Coast = 14, Reverse = 15;
         /// <summary>How fast the wheels answer the stick, and how fast they straighten.</summary>
         public const double SteerIn = 8, SteerOut = 11;
         public const double TurnSlow = 2.3, TurnFast = 0.98, TurnBrake = 1.35, TurnScrub = 0.07;
@@ -23,6 +24,10 @@ namespace SplitRush.Sim
         /// <summary>Hills steeper than this are walls, and gentler ones slow or speed you off the road.</summary>
         public const double Steep = 0.95, Slope = 17;
         public const double Radius = 1.15;
+        /// <summary>The choices of horsepower, and how fast each one is next to 150.</summary>
+        public static readonly int[] Powers = { 50, 100, 150, 200 };
+        public static readonly double[] Paces = { 0.8, 0.9, 1, 1.5 };
+        public static double Pace(int power) => Paces[Array.IndexOf(Powers, power)];
     }
 
     public struct Input
@@ -38,7 +43,7 @@ namespace SplitRush.Sim
 
     public enum RaceEvent
     {
-        Boing, Launch, Coin, Guard, Rescue, Skipped, Splash, Hop, Land, Trick, Pad, Slip, Wall, Respawn, StartBoost, StartStall,
+        Boing, Launch, Guard, Rescue, Skipped, Splash, Hop, Land, Trick, Pad, Slip, Wall, Respawn, StartBoost, StartStall,
         DriftTier, DriftBoost, Bump, Hit, Blocked, Box, GotItem, UseItem, Steal, Lap, Finish, Count, Overtake,
     }
 
@@ -79,7 +84,6 @@ namespace SplitRush.Sim
         public bool Hopping;
         /// <summary>Fell into the canyon and is waiting to be lifted out.</summary>
         public bool Lost;
-        public int Coins;
         /// <summary>Holding goo behind the kart.</summary>
         public bool Guard;
         /// <summary>Lean of the body while sliding, in radians.</summary>
@@ -116,7 +120,12 @@ namespace SplitRush.Sim
         public double TopScale = 1;
         public bool Look;
 
-        public Kart(int id, bool bot) { Id = id; Bot = bot; }
+        /// <summary>Scales the engine and the brakes.</summary>
+        public readonly double Pace;
+        /// <summary>How fast the kart would go at 150 horsepower. Sounds and speed lines follow this.</summary>
+        public double Effort => Speed / Pace;
+
+        public Kart(int id, bool bot, double pace = 1) { Id = id; Bot = bot; Pace = pace; }
 
         public bool Slowed => Spin > 0 || Sticky > 0;
 
@@ -305,7 +314,7 @@ namespace SplitRush.Sim
 
         private void Accelerate(double dt, in Input input, int control)
         {
-            double top = Tune.TopSpeed * TopScale * (1 + Items.CoinEach * Coins);
+            double top = Tune.TopSpeed * Pace * TopScale;
             bool boosting = Boost > 0 && Spin <= 0;
             if (boosting) top *= 1 + (Tune.BoostTop - 1) * BoostPower;
             else if (Grounded)
@@ -327,19 +336,19 @@ namespace SplitRush.Sim
             if (brake > 0.1 && Speed > 0.5)
             {
                 // The brake always wins, so tapping it tucks the nose in.
-                Speed = Math.Max(0, Speed - Tune.Brake * (gas > 0.1 ? 0.55 : 1) * brake * dt);
+                Speed = Math.Max(0, Speed - Tune.Brake * Pace * (gas > 0.1 ? 0.55 : 1) * brake * dt);
             }
             else if (Speed > top)
             {
                 // Bleed extra speed gently after a boost, quickly in grass or goo.
                 double rate = Slowed ? 50 : Spot.Surface == Surface.Grass ? 34 : 19;
-                Speed = Math.Max(top, Speed - rate * dt);
+                Speed = Math.Max(top, Speed - rate * Pace * dt);
             }
-            else if (boosting) Speed = Math.Min(top, Speed + Tune.BoostAccel * dt);
+            else if (boosting) Speed = Math.Min(top, Speed + Tune.BoostAccel * Pace * dt);
             else if (brake > 0.1) Speed = Math.Max(-Tune.Reverse, Speed - 18 * brake * dt);
             else if (gas > 0)
             {
-                double push = Tune.Accel * (1.15 - 0.85 * M.Smooth(0.3, 1.02, Speed / top));
+                double push = Tune.Accel * Pace * (1.15 - 0.85 * M.Smooth(0.3, 1.02, Speed / top));
                 Speed = Math.Min(top, Speed + push * gas * dt * (Speed < 0 ? 3 : 1));
             }
             else Speed -= Math.Sign(Speed) * Math.Min(Math.Abs(Speed), Tune.Coast * dt);
@@ -354,7 +363,7 @@ namespace SplitRush.Sim
                 rate = Steer * M.Lerp(Tune.TurnSlow, Tune.TurnFast, M.Smooth(9, 48, v)) * M.Clamp(v / 4, 0, 1) * (Speed < 0 ? -1 : 1);
                 if (input.Brake > 0.1 && Speed > 5) rate *= Tune.TurnBrake;
             }
-            // Boosting keeps the same turning circle, so a boost never throws you wide.
+            // The turning circle stays the same at any speed, so neither a boost nor 200 horsepower throws you wide.
             rate *= Math.Max(1, v / Tune.TopSpeed);
             if (!Grounded && Drift == 0) rate *= Tune.AirTurn;
             brushed = Math.Max(0, brushed - dt);

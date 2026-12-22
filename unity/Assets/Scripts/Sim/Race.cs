@@ -6,7 +6,8 @@ namespace SplitRush.Sim
     public sealed class RaceOptions
     {
         public int Seed, Bots;
-        public Difficulty Difficulty = Difficulty.Normal;
+        /// <summary>50, 100, 150 or 200. Sets the speed of every kart, and how well the bots drive.</summary>
+        public int Power = 150;
         /// <summary>Which kart ids are people. The rest are bots.</summary>
         public int Players = 1;
         /// <summary>No countdown, laps or finish: just drive wherever you like.</summary>
@@ -24,7 +25,6 @@ namespace SplitRush.Sim
         public readonly RaceOptions Options;
         public readonly List<Kart> Karts = new List<Kart>();
         public readonly List<ItemBox> Boxes = new List<ItemBox>();
-        public readonly List<Coin> Coins = new List<Coin>();
         public readonly List<Jelly> Jellies = new List<Jelly>();
         public readonly List<Swirl> Swirls = new List<Swirl>();
         public readonly List<Blast> Blasts = new List<Blast>();
@@ -35,6 +35,7 @@ namespace SplitRush.Sim
         /// <summary>Below zero during the countdown.</summary>
         public double Time = -Countdown;
         private readonly Rng rng;
+        private readonly double pace;
         private readonly Bot[] bots;
         private readonly double[] revs;
         private readonly Action<GameEvent> emit;
@@ -48,20 +49,21 @@ namespace SplitRush.Sim
             Options = options;
             emit = Events.Add;
             rng = new Rng(options.Seed);
+            pace = Tune.Pace(options.Power);
             if (options.Roam) Time = lastCount = 0;
             int people = options.Players, total = people + options.Bots;
             bots = new Bot[total];
             revs = new double[total];
             for (int i = 0; i < total; i++)
             {
-                var kart = new Kart(i, i >= people);
+                var kart = new Kart(i, i >= people, pace);
                 // People start towards the back, so there is a race to win.
                 int slot = kart.Bot ? (i - people < total - people - 2 ? i - people : i) : total - 3 + i;
                 int grid = total == 1 ? 0 : M.Clamp(slot, 0, total - 1);
                 kart.Put(track, track.Length - 7 - grid * 4, grid % 2 != 0 ? 4 : -4);
                 kart.Dist = -7 - grid * 4;
                 Karts.Add(kart);
-                if (kart.Bot) bots[i] = new Bot(rng, options.Difficulty, options.Bots > 1 ? (double)(i - people) / (options.Bots - 1) : 0);
+                if (kart.Bot) bots[i] = new Bot(rng, options.Power, options.Bots > 1 ? (double)(i - people) / (options.Bots - 1) : 0);
             }
             foreach (double s in track.Def.BoxRows)
             {
@@ -70,23 +72,6 @@ namespace SplitRush.Sim
                 {
                     var p = track.Place(s, hw * f);
                     Boxes.Add(new ItemBox { Id = nextId++, X = p.X, Y = p.Y, Z = p.Z, S = s, L = hw * f });
-                }
-            }
-            foreach (var c in track.Def.Coins)
-            {
-                for (int i = 0; i < c.N; i++)
-                {
-                    double s = c.S + i * 4.5;
-                    var p = track.Place(s, M.Lerp(c.L, c.M, c.N > 1 ? (double)i / (c.N - 1) : 0));
-                    Coins.Add(new Coin { Id = nextId++, X = p.X, Y = p.Y, Z = p.Z, S = s });
-                }
-            }
-            foreach (var c in track.Def.Land.Coins)
-            {
-                for (int i = 0; i < c.N; i++)
-                {
-                    double x = c.X + M.Sin(c.Yaw) * i * 4.5, z = c.Z + M.Cos(c.Yaw) * i * 4.5;
-                    Coins.Add(new Coin { Id = nextId++, X = x, Y = track.Locate(x, z).Y, Z = z, S = i * 4.5 });
                 }
             }
             Order.AddRange(Karts);
@@ -127,7 +112,7 @@ namespace SplitRush.Sim
         }
 
         /// <summary>Hand a person's kart to a bot, for the victory lap.</summary>
-        public void Autopilot(int id) => bots[id] ??= new Bot(rng, Difficulty.Normal, 0.3);
+        public void Autopilot(int id) => bots[id] ??= new Bot(rng, 150, 0.3);
 
         private void WaitOnGrid(IReadOnlyList<Input> inputs)
         {
@@ -410,7 +395,6 @@ namespace SplitRush.Sim
                 k.Glide = false;
             }
             k.Boost = 0;
-            k.Coins = Math.Max(0, k.Coins - Items.CoinDrop);
             k.Guard = false;
             k.CancelDrift();
             emit(new GameEvent(RaceEvent.Hit, k.Id, other: by, item: item));
@@ -428,19 +412,6 @@ namespace SplitRush.Sim
                     b.Wait = 2.5;
                     emit(new GameEvent(RaceEvent.Box, k.Id));
                     if (k.Item == ItemId.None && k.Roulette <= 0 && k.Finished == 0) k.Roulette = 1.3;
-                    break;
-                }
-            }
-
-            foreach (var c in Coins)
-            {
-                if (c.Wait > 0) { c.Wait -= Dt; continue; }
-                foreach (var k in Karts)
-                {
-                    if (M.Sq(k.X - c.X) + M.Sq(k.Z - c.Z) >= 3.6 || Math.Abs(k.Y - c.Y) >= 3) continue;
-                    c.Wait = 7;
-                    if (k.Coins < Items.CoinMax) k.Coins++;
-                    emit(new GameEvent(RaceEvent.Coin, k.Id));
                     break;
                 }
             }
@@ -495,7 +466,7 @@ namespace SplitRush.Sim
             w.Age += Dt;
             w.Px = w.X; w.Pz = w.Z;
             var target = w.Target >= 0 ? Karts[w.Target] : null;
-            w.S = M.Mod(w.S + (w.Way > 0 ? Items.SwirlSpeed : -30) * Dt, L);
+            w.S = M.Mod(w.S + (w.Way > 0 ? Items.SwirlSpeed * pace : -30) * Dt, L);
             bool close = target != null && Bot.InFront(target.Spot.S, w.S, L, 40);
             double aim = w.Way < 0 ? w.L : close ? target.Spot.L : Track.LineAt(w.S);
             w.L = M.Lerp(w.L, aim, M.Damp(close ? 3.2 : 1.5, Dt));

@@ -2,8 +2,6 @@ using System;
 
 namespace SplitRush.Sim
 {
-    public enum Difficulty { Easy, Normal, Hard }
-
     /// <summary>Drives one kart with the same controls a player has.</summary>
     public sealed class Bot
     {
@@ -13,15 +11,16 @@ namespace SplitRush.Sim
         private double lane, laneT, want, driftWait, aim, useAt;
         private bool drifting;
 
-        public Bot(Rng rng, Difficulty difficulty, double rank)
+        public Bot(Rng rng, int power, double rank)
         {
             this.rng = rng;
             double lo, hi;
-            switch (difficulty)
+            switch (power)
             {
-                case Difficulty.Easy: (lo, hi, driftSkill, band) = (0.8, 0.88, 0.35, 0.05); break;
-                case Difficulty.Normal: (lo, hi, driftSkill, band) = (0.9, 0.985, 0.6, 0.05); break;
-                default: (lo, hi, driftSkill, band) = (0.95, 1.01, 1, 0.04); break;
+                case 50: (lo, hi, driftSkill, band) = (0.82, 0.9, 0.35, 0.05); break;
+                case 100: (lo, hi, driftSkill, band) = (0.87, 0.95, 0.5, 0.05); break;
+                case 150: (lo, hi, driftSkill, band) = (0.92, 1, 0.7, 0.05); break;
+                default: (lo, hi, driftSkill, band) = (0.92, 1, 1, 0.05); break;
             }
             pace = M.Lerp(hi, lo, rank);
             lane = rng.Range(-3, 3);
@@ -112,7 +111,7 @@ namespace SplitRush.Sim
         private static double Bend(Kart me, Race race)
         {
             double k = 0;
-            for (double d = 5; d <= 47; d += 7) k += race.Track.Main.At(M.Mod(me.Spot.S + d, race.Track.Length)).K / 7;
+            for (double d = 5; d <= 47; d += 7) k += race.Track.Main.At(M.Mod(me.Spot.S + d * Math.Max(1, me.Pace), race.Track.Length)).K / 7;
             return k;
         }
 

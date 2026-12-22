@@ -22,7 +22,8 @@ namespace SplitRush
         public Kart Mine => Race.Karts[Me];
         public IReadOnlyList<RacerRig> Field { get; private set; }
         public int Driver { get; private set; }
-        public Difficulty Level { get; private set; } = Difficulty.Normal;
+        /// <summary>50, 100, 150 or 200.</summary>
+        public int Power { get; private set; } = 150;
         /// <summary>Driving around freely instead of racing.</summary>
         public bool Roaming { get; private set; }
         /// <summary>Smoothed frames a second.</summary>
@@ -30,8 +31,8 @@ namespace SplitRush
         public Visuals Visuals { get; private set; }
         public Controls Controls { get; } = new Controls();
 
-        /// <summary>The player's fastest race in seconds, or zero.</summary>
-        public float Best { get => PlayerPrefs.GetFloat("best"); private set => PlayerPrefs.SetFloat("best", value); }
+        /// <summary>The player's fastest race at this horsepower in seconds, or zero.</summary>
+        public float Best { get => PlayerPrefs.GetFloat("best" + Power); private set => PlayerPrefs.SetFloat("best" + Power, value); }
 
         private readonly Sim.Input[] inputs = new Sim.Input[1];
         private float ahead, frame = 1 / 60f, finishing, wrong, slow;
@@ -41,7 +42,8 @@ namespace SplitRush
             Application.targetFrameRate = -1;
             Track = new Track(SpringHollow.Def);
             Driver = Mathf.Clamp(PlayerPrefs.GetInt("driver"), 0, 3);
-            Level = (Difficulty)Mathf.Clamp(PlayerPrefs.GetInt("level", 1), 0, 2);
+            int power = PlayerPrefs.GetInt("power", 150);
+            if (System.Array.IndexOf(Tune.Powers, power) >= 0) Power = power;
             view.Open(Track);
             Visuals = new Visuals(view.cam, view.effects);
             hud.Open(this);
@@ -61,7 +63,7 @@ namespace SplitRush
             Roaming = roam;
             var mine = view.racers[Driver];
             Field = new[] { mine }.Concat(view.racers.Where(r => r != mine).Take(bots)).ToArray();
-            Race = new Race(Track, new RaceOptions { Seed = Random.Range(0, int.MaxValue), Bots = bots, Difficulty = Level, Roam = roam });
+            Race = new Race(Track, new RaceOptions { Seed = Random.Range(0, int.MaxValue), Bots = bots, Power = Power, Roam = roam });
             view.Seat(Field);
             hud.Clear();
             ahead = 0;
@@ -104,10 +106,10 @@ namespace SplitRush
             sounds.Speak(Field[Me].character, "happy");
         }
 
-        public void PickLevel(Difficulty d)
+        public void PickPower(int power)
         {
-            Level = d;
-            PlayerPrefs.SetInt("level", (int)d);
+            Power = power;
+            PlayerPrefs.SetInt("power", power);
             Show(Screens.Menu);
         }
 

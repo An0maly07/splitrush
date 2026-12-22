@@ -12,8 +12,6 @@ namespace SplitRush.Sim
     /// <summary>A big ramp, then a gap to glide over.</summary>
     public readonly struct Canyon { public readonly double S, Len, H, Land; public Canyon(double s, double len, double h, double land) { S = s; Len = len; H = h; Land = land; } }
     public readonly struct Mark { public readonly double S, L; public Mark(double s, double l) { S = s; L = l; } }
-    /// <summary>A line of fizz drops, running from offset l to offset m.</summary>
-    public readonly struct CoinRow { public readonly double S, L, M; public readonly int N; public CoinRow(double s, double l, double m, int n) { S = s; L = l; M = m; N = n; } }
 
     public sealed class TrackDef
     {
@@ -33,7 +31,6 @@ namespace SplitRush.Sim
         public Mark[] Boings;
         public Mark[] Pads;
         public double[] BoxRows;
-        public CoinRow[] Coins;
         public LandDef Land;
     }
 

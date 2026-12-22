@@ -5,7 +5,6 @@ namespace SplitRush.Sim
     public enum ItemId { None = -1, Spring, Jelly, Kazoo, Bubble, Swirl, Copycat }
 
     public sealed class ItemBox { public int Id; public double X, Y, Z, S, L, Wait; }
-    public sealed class Coin { public int Id; public double X, Y, Z, S, Wait; }
     public sealed class Jelly { public int Id, Owner; public double X, Y, Z, S, L, Age, Fly, FromX, FromY, FromZ; }
     public sealed class Swirl { public int Id, Owner, Target, Way; public double X, Y, Z, Px, Pz, S, L, Age; }
     public sealed class Blast { public int Id, Owner; public double X, Y, Z, Age; public readonly HashSet<int> Hit = new HashSet<int>(); }
@@ -15,8 +14,6 @@ namespace SplitRush.Sim
         public const int Count = 6;
         public static readonly string[] Names = { "Boing Spring", "Jelly Splat", "Kazoo Blast", "Bubble Shield", "Swirlwind", "Copycat" };
 
-        public const int CoinMax = 10, CoinDrop = 3;
-        public const double CoinEach = 0.006;
         public const double BlastRadius = 18, BlastTime = 0.45;
         public const double SwirlSpeed = 90, SwirlLife = 7, SwirlRadius = 2.3;
         public const double JellyRadius = 2.2, JellyLife = 45, JellyLob = 40, JellyFly = 0.75;

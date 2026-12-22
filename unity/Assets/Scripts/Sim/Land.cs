@@ -22,8 +22,6 @@ namespace SplitRush.Sim
     public readonly struct Village { public readonly double X, Z; public readonly int N; public readonly double R; public Village(double x, double z, int n, double r) { X = x; Z = z; N = n; R = r; } }
     /// <summary>A wedge in a field to jump off.</summary>
     public readonly struct Kicker { public readonly double X, Z, Yaw, Len, Hw, H; public Kicker(double x, double z, double yaw, double len, double hw, double h) { X = x; Z = z; Yaw = yaw; Len = len; Hw = hw; H = h; } }
-    /// <summary>A line of fizz drops across a field.</summary>
-    public readonly struct CoinLine { public readonly double X, Z, Yaw; public readonly int N; public CoinLine(double x, double z, double yaw, int n) { X = x; Z = z; Yaw = yaw; N = n; } }
 
     public sealed class LandDef
     {
@@ -39,7 +37,6 @@ namespace SplitRush.Sim
         public Kicker[] Kickers;
         /// <summary>Springy mushrooms out in the fields.</summary>
         public Spot2[] Boings;
-        public CoinLine[] Coins;
     }
 
     public sealed class Chasm { public double X, Z, Tx, Tz, Rx, Rz, Half, West, East, Floor; }
@@ -319,8 +316,6 @@ namespace SplitRush.Sim
             if (M.Hypot(Read(H, x + 4, z) - h, Read(H, x, z + 4) - h) / 4 > steep) return false;
             foreach (var b in Def.Boings) if (M.Hypot(b.X - x, b.Z - z) < room + 9) return false;
             foreach (var k in Def.Kickers) if (M.Hypot(k.X - x, k.Z - z) < room + 26) return false;
-            foreach (var c in Def.Coins)
-                if (M.Hypot(c.X + M.Sin(c.Yaw) * c.N * 2 - x, c.Z + M.Cos(c.Yaw) * c.N * 2 - z) < room + c.N * 2.4) return false;
             int i = M.Floor(x / 24), j = M.Floor(z / 24);
             for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++)
             {

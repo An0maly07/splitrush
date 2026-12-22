@@ -54,9 +54,11 @@ half3 Haze(half3 colour, float depth, float3 at)
 // How much sun gets past the clouds that drift over the island.
 half CloudLight(float3 at)
 {
+    // The clouds themselves float above it all.
+    if (at.y > 150.0) return 1.0;
     float2 p = at.xz + SunWay().xz * ((180.0 - at.y) / max(0.2, SunWay().y));
     float c = SAMPLE_TEXTURE2D(_RushNoise, sampler_RushNoise, p / 760.0 + _RushTime * float2(0.006, 0.0035)).r;
-    return 1.0 - smoothstep(0.52, 0.66, c) * 0.62 * _RushClouds;
+    return 1.0 - smoothstep(0.54, 0.68, c) * 0.55 * _RushClouds;
 }
 
 // ---- Painted surfaces ----
@@ -114,7 +116,7 @@ struct Look
 half Band(half lit)
 {
     half x = lit * 0.5 + 0.5;
-    return 0.36 + 0.24 * smoothstep(0.43, 0.49, x) + 0.22 * smoothstep(0.57, 0.63, x) + 0.18 * smoothstep(0.78, 0.86, x);
+    return 0.36 + 0.24 * smoothstep(0.43, 0.49, x) + 0.22 * smoothstep(0.57, 0.63, x) + 0.18 * smoothstep(0.68, 0.78, x);
 }
 
 half3 Cartoon(Look s)
@@ -138,7 +140,7 @@ half3 Cartoon(Look s)
     half behind = pow(saturate(dot(-eye, sun.direction)), 3.0) * s.leafy * open;
     lit += s.colour * s.colour * sun.color * (behind * 0.55);
     // A soft edge of sky light, then a clean highlight and the sky mirrored in anything shiny.
-    half edge = pow(1.0 - across, 4.0);
+    half edge = pow(1.0 - across, 4.0) * (1.0 - smoothstep(50.0, 160.0, distance(s.at, _WorldSpaceCameraPos)));
     lit += SKY_LIGHT * (edge * 0.12 * saturate(s.normal.y * 0.5 + 0.6));
     if (s.gloss > 0.01)
     {

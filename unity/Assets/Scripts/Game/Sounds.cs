@@ -12,7 +12,6 @@ namespace SplitRush
     {
         private const float All = 0.9f, Effects = 0.66f;
         /// <summary>Semitones for fizz drops picked up one after another.</summary>
-        private static readonly int[] Scale = { 0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24 };
         /// <summary>Share of top speed where each gear ends.</summary>
         private static readonly float[] Gears = { 0.24f, 0.47f, 0.72f, 1.5f };
         /// <summary>The note each engine loop was recorded at: idle, low and high.</summary>
@@ -28,8 +27,8 @@ namespace SplitRush
         private readonly Dictionary<string, float> heard = new Dictionary<string, float>();
         private readonly AudioSource[] voices = new AudioSource[20], engine = new AudioSource[3];
         private AudioSource skid, ground, wind, rival;
-        private int nextVoice, gear, streak;
-        private float revs, shift, lastCoin = -9;
+        private int nextVoice, gear;
+        private float revs, shift;
 
         private void Awake()
         {
@@ -141,7 +140,6 @@ namespace SplitRush
                 case RaceEvent.Hop: if (mine) Play("hop", 0.45f); break;
                 case RaceEvent.Boing: Play("spring", 0.8f * v, 1, pan); Play("rise", 0.4f * v, 1, pan); break;
                 case RaceEvent.Launch: Play("whoosh", 0.8f * v, 1, pan); Play("rise", 0.55f * v, 0.9f, pan); if (mine) Speak(who, "happy"); break;
-                case RaceEvent.Coin: if (mine) Drop(); break;
                 case RaceEvent.Guard: if (mine) Play("bubble", 0.5f, 0.8f); break;
                 case RaceEvent.Rescue: Play("rescue", 0.55f * v, 1, pan); break;
                 case RaceEvent.Splash: Play("splash", 0.75f * v, 1, pan); break;
@@ -193,14 +191,6 @@ namespace SplitRush
             Play("whoosh", 0.75f * v, rate, pan);
         }
 
-        /// <summary>Each drop in a row rings one step higher.</summary>
-        private void Drop()
-        {
-            streak = Time.time - lastCoin < 1.3f ? Mathf.Min(streak + 1, Scale.Length - 1) : 0;
-            lastCoin = Time.time;
-            Play("coin", 0.5f, 0.62f * Mathf.Pow(2, Scale[streak] / 12f), 0, 0);
-        }
-
         private void Finish(int place, string who)
         {
             music.Stop();
@@ -222,7 +212,7 @@ namespace SplitRush
         /// <summary>The player's engine, tyres, the ground and the wind, and the nearest rival. Call every frame.</summary>
         public void Drive(Kart me, Race race, float throttle, bool on, float dt)
         {
-            float t = Look.Clock, v = Mathf.Abs((float)(me.Speed / Tune.TopSpeed));
+            float t = Look.Clock, v = Mathf.Abs((float)(me.Effort / Tune.TopSpeed));
             bool waiting = race.Time < 0, drifting = me.Drift != 0 && me.Grounded;
             if (gear < 3 && v > Gears[gear]) { gear++; shift = 0.12f; }
             else if (gear > 0 && v < Gears[gear - 1] - 0.06f) gear--;
@@ -273,7 +263,7 @@ namespace SplitRush
             double ahead = (best.X - me.X) * Math.Sin(me.Yaw) + (best.Z - me.Z) * Math.Cos(me.Yaw);
             float closing = (float)(me.Speed - best.Speed) * Mathf.Sign((float)ahead);
             rival.panStereo = pan;
-            rival.pitch = (0.85f + Mathf.Clamp((float)(best.Speed / Tune.TopSpeed), 0, 1.2f) * 0.62f) * (1 + Mathf.Clamp(closing / 340, -0.12f, 0.12f));
+            rival.pitch = (0.85f + Mathf.Clamp((float)(best.Effort / Tune.TopSpeed), 0, 1.2f) * 0.62f) * (1 + Mathf.Clamp(closing / 340, -0.12f, 0.12f));
         }
 
         private static void Ease(AudioSource s, float goal, float seconds, float dt) => s.volume = Mathf.Lerp(s.volume, goal, 1 - Mathf.Exp(-dt / seconds));

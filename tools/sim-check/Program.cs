@@ -49,7 +49,7 @@ internal static class Program
         int races = Int();
         for (int r = 0; r < races; r++)
         {
-            var o = new RaceOptions { Seed = Int(), Bots = Int(), Difficulty = (Difficulty)Int(), Players = Int(), Roam = Int() != 0 };
+            var o = new RaceOptions { Seed = Int(), Bots = Int(), Power = Int(), Players = Int(), Roam = Int() != 0 };
             int ticks = Int(), start = at;
             var race = new Race(track, o);
             var inputs = new Input[1];
@@ -74,7 +74,7 @@ internal static class Program
                     Same(k.X, n + "x"); Same(k.Y, n + "y"); Same(k.Z, n + "z"); Same(k.Dir, n + "dir"); Same(k.Yaw, n + "yaw"); Same(k.Speed, n + "speed");
                     Same(k.Vy, n + "vy"); Same(k.Kx, n + "kx"); Same(k.Kz, n + "kz"); Same(k.Slide, n + "slide"); Same(k.Steer, n + "steer"); Same(k.Drift, n + "drift");
                     Same(k.Charge, n + "charge"); Same(k.Boost, n + "boost"); Same(k.Spin, n + "spin"); Same(k.Sticky, n + "sticky"); Same(k.Dist, n + "dist");
-                    Same(k.Place, n + "place"); Same(k.Lap, n + "lap"); Same(k.Finished, n + "finished"); Same(k.Coins, n + "coins"); Same((int)k.Item, n + "item");
+                    Same(k.Place, n + "place"); Same(k.Lap, n + "lap"); Same(k.Finished, n + "finished"); Same((int)k.Item, n + "item");
                     Same(k.Spot.S, n + "s"); Same(k.Spot.L, n + "l"); Same(k.Spot.Y, n + "ground");
                 }
                 Same(race.Jellies.Count, "jellies"); Same(race.Swirls.Count, "swirls"); Same(race.Blasts.Count, "blasts");
