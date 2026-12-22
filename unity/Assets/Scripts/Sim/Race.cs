@@ -104,7 +104,7 @@ namespace SplitRush.Sim
                 if (-n < lastCount - 1 && Time > -3)
                 {
                     lastCount = -n + 1;
-                    emit(new GameEvent(EventType.Count, -1, lastCount));
+                    emit(new GameEvent(RaceEvent.Count, -1, lastCount));
                 }
                 WaitOnGrid(inputs);
                 return;
@@ -142,7 +142,7 @@ namespace SplitRush.Sim
 
         private void Go()
         {
-            emit(new GameEvent(EventType.Count, -1));
+            emit(new GameEvent(RaceEvent.Count, -1));
             foreach (var k in Karts)
             {
                 if (k.Bot)
@@ -154,12 +154,12 @@ namespace SplitRush.Sim
                 if (held > 0.05 && held <= 0.95)
                 {
                     k.GiveBoost(Tune.StartBoost);
-                    emit(new GameEvent(EventType.StartBoost, k.Id));
+                    emit(new GameEvent(RaceEvent.StartBoost, k.Id));
                 }
                 else if (held > 2.2)
                 {
                     k.Sticky = 0.7;
-                    emit(new GameEvent(EventType.StartStall, k.Id));
+                    emit(new GameEvent(RaceEvent.StartStall, k.Id));
                 }
             }
         }
@@ -182,7 +182,7 @@ namespace SplitRush.Sim
             {
                 k.Slip = 0;
                 k.GiveBoost(Tune.SlipBoost, 0.8);
-                emit(new GameEvent(EventType.Slip, k.Id));
+                emit(new GameEvent(RaceEvent.Slip, k.Id));
             }
         }
 
@@ -230,7 +230,7 @@ namespace SplitRush.Sim
             }
             else if ((k.Skipped += Dt) > 0.6)
             {
-                emit(new GameEvent(EventType.Skipped, k.Id));
+                emit(new GameEvent(RaceEvent.Skipped, k.Id));
                 k.Dist = k.AwayDist;
                 Rescue(k, k.AwayS);
             }
@@ -243,14 +243,14 @@ namespace SplitRush.Sim
             k.Y = k.Py = k.Y + 7;
             k.Leap(0);
             k.Safe = 2;
-            emit(new GameEvent(EventType.Rescue, k.Id));
+            emit(new GameEvent(RaceEvent.Rescue, k.Id));
         }
 
         public void Respawn(Kart k)
         {
             Drop(k, k.Spot.S);
             k.Safe = 1.5;
-            emit(new GameEvent(EventType.Respawn, k.Id));
+            emit(new GameEvent(RaceEvent.Respawn, k.Id));
         }
 
         private void Drop(Kart k, double s)
@@ -284,7 +284,7 @@ namespace SplitRush.Sim
                     double kick = M.Clamp(closing * 0.7, 1.5, 9);
                     a.Kx -= nx * kick; a.Kz -= nz * kick;
                     b.Kx += nx * kick; b.Kz += nz * kick;
-                    if (closing > 2.5) emit(new GameEvent(EventType.Bump, a.Id, other: b.Id));
+                    if (closing > 2.5) emit(new GameEvent(RaceEvent.Bump, a.Id, other: b.Id));
                 }
             }
         }
@@ -299,7 +299,7 @@ namespace SplitRush.Sim
                 if (k.Roulette <= 0)
                 {
                     k.Item = Items.Roll(rng, k.Place, Karts.Count);
-                    emit(new GameEvent(EventType.GotItem, k.Id, item: k.Item));
+                    emit(new GameEvent(RaceEvent.GotItem, k.Id, item: k.Item));
                 }
             }
             bool pressed = input.Item && !k.ItemHeld;
@@ -313,7 +313,7 @@ namespace SplitRush.Sim
             else if (pressed && k.Item == ItemId.Jelly && !input.Flip)
             {
                 k.Guard = true;
-                emit(new GameEvent(EventType.Guard, k.Id));
+                emit(new GameEvent(RaceEvent.Guard, k.Id));
             }
             else if (pressed && k.Item != ItemId.None) Use(k, input.Flip);
         }
@@ -322,7 +322,7 @@ namespace SplitRush.Sim
         {
             var item = k.Item;
             k.Item = ItemId.None;
-            emit(new GameEvent(EventType.UseItem, k.Id, item: item));
+            emit(new GameEvent(RaceEvent.UseItem, k.Id, item: item));
             double bx = -M.Sin(k.Dir), bz = -M.Cos(k.Dir);
             switch (item)
             {
@@ -382,7 +382,7 @@ namespace SplitRush.Sim
                     var got = victim != null ? victim.Item : (ItemId)M.Floor(rng.Next() * 5);
                     if (victim != null) victim.Item = ItemId.None;
                     k.Item = got;
-                    emit(new GameEvent(EventType.Steal, k.Id, other: victim?.Id ?? -1, item: got));
+                    emit(new GameEvent(RaceEvent.Steal, k.Id, other: victim?.Id ?? -1, item: got));
                     break;
             }
         }
@@ -394,7 +394,7 @@ namespace SplitRush.Sim
             {
                 k.Shield = 0;
                 k.Safe = 0.8;
-                emit(new GameEvent(EventType.Blocked, k.Id));
+                emit(new GameEvent(RaceEvent.Blocked, k.Id));
                 return;
             }
             if (item == ItemId.Jelly)
@@ -413,7 +413,7 @@ namespace SplitRush.Sim
             k.Coins = Math.Max(0, k.Coins - Items.CoinDrop);
             k.Guard = false;
             k.CancelDrift();
-            emit(new GameEvent(EventType.Hit, k.Id, other: by, item: item));
+            emit(new GameEvent(RaceEvent.Hit, k.Id, other: by, item: item));
         }
 
         private void StepItems()
@@ -426,7 +426,7 @@ namespace SplitRush.Sim
                 {
                     if (M.Sq(k.X - b.X) + M.Sq(k.Z - b.Z) >= 4.6 || Math.Abs(k.Y - b.Y) >= 3.4) continue;
                     b.Wait = 2.5;
-                    emit(new GameEvent(EventType.Box, k.Id));
+                    emit(new GameEvent(RaceEvent.Box, k.Id));
                     if (k.Item == ItemId.None && k.Roulette <= 0 && k.Finished == 0) k.Roulette = 1.3;
                     break;
                 }
@@ -440,7 +440,7 @@ namespace SplitRush.Sim
                     if (M.Sq(k.X - c.X) + M.Sq(k.Z - c.Z) >= 3.6 || Math.Abs(k.Y - c.Y) >= 3) continue;
                     c.Wait = 7;
                     if (k.Coins < Items.CoinMax) k.Coins++;
-                    emit(new GameEvent(EventType.Coin, k.Id));
+                    emit(new GameEvent(RaceEvent.Coin, k.Id));
                     break;
                 }
             }
@@ -511,7 +511,7 @@ namespace SplitRush.Sim
                     // Goo held behind the kart soaks it up.
                     k.Guard = false;
                     k.Item = ItemId.None;
-                    emit(new GameEvent(EventType.Blocked, k.Id));
+                    emit(new GameEvent(RaceEvent.Blocked, k.Id));
                 }
                 else Hit(k, w.Owner, ItemId.Swirl);
                 w.Age = 99;
@@ -538,9 +538,9 @@ namespace SplitRush.Sim
                 {
                     k.Finished = Time;
                     k.Place = ++finishers;
-                    emit(new GameEvent(EventType.Finish, k.Id, k.Place));
+                    emit(new GameEvent(RaceEvent.Finish, k.Id, k.Place));
                 }
-                else if (lap > 1) emit(new GameEvent(EventType.Lap, k.Id, lap));
+                else if (lap > 1) emit(new GameEvent(RaceEvent.Lap, k.Id, lap));
             }
             Rank();
         }
@@ -565,7 +565,7 @@ namespace SplitRush.Sim
             for (int i = 0; i < Order.Count; i++)
             {
                 var k = Order[i];
-                if (k.Place > i + 1 && Time > 2 && k.Finished == 0) emit(new GameEvent(EventType.Overtake, k.Id, i + 1));
+                if (k.Place > i + 1 && Time > 2 && k.Finished == 0) emit(new GameEvent(RaceEvent.Overtake, k.Id, i + 1));
                 k.Place = i + 1;
             }
         }

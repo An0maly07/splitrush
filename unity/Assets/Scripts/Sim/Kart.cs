@@ -36,7 +36,7 @@ namespace SplitRush.Sim
         public bool Look;
     }
 
-    public enum EventType
+    public enum RaceEvent
     {
         Boing, Launch, Coin, Guard, Rescue, Skipped, Splash, Hop, Land, Trick, Pad, Slip, Wall, Respawn, StartBoost, StartStall,
         DriftTier, DriftBoost, Bump, Hit, Blocked, Box, GotItem, UseItem, Steal, Lap, Finish, Count, Overtake,
@@ -45,7 +45,7 @@ namespace SplitRush.Sim
     /// <summary>Something that happened in the race, for the view and the sound to react to.</summary>
     public struct GameEvent
     {
-        public EventType Type;
+        public RaceEvent Type;
         public int Kart;
         /// <summary>The other kart in a bump, a hit or a steal.</summary>
         public int Other;
@@ -54,7 +54,7 @@ namespace SplitRush.Sim
         public double Power;
         public ItemId Item;
 
-        public GameEvent(EventType type, int kart, int n = 0, int other = -1, double power = 0, ItemId item = ItemId.None)
+        public GameEvent(RaceEvent type, int kart, int n = 0, int other = -1, double power = 0, ItemId item = ItemId.None)
         {
             Type = type; Kart = kart; N = n; Other = other; Power = power; Item = item;
         }
@@ -184,7 +184,7 @@ namespace SplitRush.Sim
             Spot = track.Locate(X, Z, before.Hint, Y);
             Obstacles(before, track);
             if (Spot.Out > 0) HitWall(dt, track, emit);
-            if (Spot.Surface == Surface.Water && before.Surface != Surface.Water) emit(new GameEvent(EventType.Splash, Id));
+            if (Spot.Surface == Surface.Water && before.Surface != Surface.Water) emit(new GameEvent(RaceEvent.Splash, Id));
             Vertical(dt, before, track, emit);
 
             double ds = Spot.S - before.S;
@@ -193,13 +193,13 @@ namespace SplitRush.Sim
 
             if (Grounded && Spot.Surface == Surface.Road && track.PadAt(Spot.S, Spot.L) && Spin <= 0)
             {
-                if (Boost < Tune.PadBoost - 0.35) emit(new GameEvent(EventType.Pad, Id));
+                if (Boost < Tune.PadBoost - 0.35) emit(new GameEvent(RaceEvent.Pad, Id));
                 GiveBoost(Tune.PadBoost, 1);
             }
             if (Y - Spot.Y < 0.9 && Vy < 6 && track.BoingAt(X, Z))
             {
                 Leap(Tune.Boing);
-                emit(new GameEvent(EventType.Boing, Id));
+                emit(new GameEvent(RaceEvent.Boing, Id));
             }
         }
 
@@ -260,13 +260,13 @@ namespace SplitRush.Sim
             if (pressed && !Grounded && Air > 0.08 && !Trick && !Lost && Spin <= 0 && Drift == 0 && Vy > -9)
             {
                 Trick = true;
-                emit(new GameEvent(EventType.Trick, Id));
+                emit(new GameEvent(RaceEvent.Trick, Id));
             }
             if (pressed && Grounded && Spin <= 0)
             {
                 Leap(Tune.Hop);
                 Hopping = true;
-                emit(new GameEvent(EventType.Hop, Id));
+                emit(new GameEvent(RaceEvent.Hop, Id));
             }
             // Drift starts as soon as the button and a direction are both held.
             if (Drift == 0 && input.Drift && Math.Abs(steer) > 0.3 && Speed > Tune.DriftMinSpeed && Spin <= 0 && Sticky <= 0 && !Glide && (Grounded || Air < 0.3))
@@ -286,7 +286,7 @@ namespace SplitRush.Sim
                 if (Tier > 0)
                 {
                     GiveBoost(Tune.DriftBoosts[Tier - 1], Tune.DriftPower);
-                    emit(new GameEvent(EventType.DriftBoost, Id, Tier));
+                    emit(new GameEvent(RaceEvent.DriftBoost, Id, Tier));
                 }
                 CancelDrift();
                 return;
@@ -299,7 +299,7 @@ namespace SplitRush.Sim
             if (tier > Tier)
             {
                 Tier = tier;
-                emit(new GameEvent(EventType.DriftTier, Id, tier));
+                emit(new GameEvent(RaceEvent.DriftTier, Id, tier));
             }
         }
 
@@ -393,7 +393,7 @@ namespace SplitRush.Sim
                 Kz += w.Nz * back;
                 if (into > 5)
                 {
-                    emit(new GameEvent(EventType.Wall, Id, power: into));
+                    emit(new GameEvent(RaceEvent.Wall, Id, power: into));
                     CancelDrift();
                 }
                 Speed *= 1 - 0.6 * frac * frac;
@@ -419,7 +419,7 @@ namespace SplitRush.Sim
                 Glide = true;
                 Speed = Math.Max(Speed, Tune.TopSpeed * 1.02);
                 CancelDrift();
-                emit(new GameEvent(EventType.Launch, Id));
+                emit(new GameEvent(RaceEvent.Launch, Id));
             }
             if (Spot.Surface == Surface.Void && Y < Spot.Deck - 13)
             {
@@ -454,7 +454,7 @@ namespace SplitRush.Sim
                     GiveBoost(Tune.TrickBoost, 1);
                     Trick = false;
                 }
-                if (Air > 0.3) emit(new GameEvent(EventType.Land, Id, power: fall));
+                if (Air > 0.3) emit(new GameEvent(RaceEvent.Land, Id, power: fall));
                 Air = 0;
                 Vy = M.Clamp(climb, -20, 15);
                 Grounded = true;

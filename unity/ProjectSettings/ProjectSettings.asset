@@ -1,0 +1,13 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!129 &1
+PlayerSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 28
+  companyName: Split Rush
+  productName: Split Rush
+  m_ActiveColorSpace: 1
+  activeInputHandler: 0
+  # The road's texture runs for kilometres, which needs full precision.
+  VertexChannelCompressionMask: 0
+  StripUnusedMeshComponents: 0

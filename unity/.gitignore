@@ -1,0 +1,14 @@
+/Library/
+/Temp/
+/Logs/
+/UserSettings/
+/Builds/
+/obj/
+*.csproj
+*.sln
+*.slnx
+# Made by Builder.cs the first time the project is opened.
+/Assets/Generated/
+/Assets/Generated.meta
+/Assets/StreamingAssets/
+/Assets/StreamingAssets.meta

@@ -36,6 +36,15 @@ After that, every push to `main` goes live by itself.
 
 Every key can be changed under **Controls** in the menu. The same screen has two driving aids: staying on the road, and automatic gas.
 
+## The Unity trial
+
+`unity/` is the same game moved to Unity 6.7, to compare the two. Open that folder from Unity Hub. The first time, it takes a few minutes and builds its own scene. Then press Play.
+
+- **Split Rush > Build for the browser** in the top menu writes the web version to `unity/Builds/Web`.
+- The rules in `unity/Assets/Scripts/Sim` are a copy of `src/sim` in C#. `tools/sim-check` proves the two drive exactly alike.
+- `node tools/unity-export/export.mjs` copies the island, karts, textures and engine sounds over again after a change. Then choose **Split Rush > Build the scene again**.
+- Not there yet: changing keys, the driving aids, and gamepad rumble.
+
 ## Where things are
 
 | Folder | What it does |
