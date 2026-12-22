@@ -4,3 +4,5 @@ dist-single/
 .vercel/
 *.log
 .DS_Store
+tools/*/bin/
+tools/*/obj/

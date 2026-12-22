@@ -1,0 +1,6 @@
+{
+  "name": "SplitRush.Sim",
+  "rootNamespace": "SplitRush.Sim",
+  "noEngineReferences": true,
+  "autoReferenced": true
+}
