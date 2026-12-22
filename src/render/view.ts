@@ -1,0 +1,480 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { BLAST } from '../sim/items';
+import type { GameEvent, Kart } from '../sim/kart';
+import { angDiff, clamp, damp, lerp } from '../sim/math';
+import type { Race } from '../sim/race';
+import type { Track } from '../sim/track';
+import { Particles } from './particles';
+import { buildRacer, type RacerModel, type RacerStyle } from './racers';
+import { C, Sculpt, canvasTexture, toon, uniforms } from './toon';
+import { buildWorld, type World } from './world';
+
+const SPARK = [C.cream, C.teal, C.tangerine, C.lilac];
+const CONFETTI = [C.coral, C.lemon, C.teal, C.lilac, C.green, C.tangerine];
+
+interface Seat {
+  style: RacerStyle;
+  m: RacerModel;
+  shadow: THREE.Mesh;
+  bubble: THREE.Mesh;
+  squash: number;
+  squashV: number;
+  roll: number;
+  hop: number;
+  hatT: number;
+  throwT: number;
+  cheer: number;
+  yaw: number;
+}
+
+export type Quality = 'high' | 'low';
+export type Shot = 'race' | 'back' | 'garage' | 'finish' | 'intro';
+
+export class View {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(68, 1, 0.3, 1400);
+  private readonly world: World;
+  private readonly sun = new THREE.DirectionalLight('#FFF1D0', 2.25);
+  private seats: Seat[] = [];
+  private readonly fx = new Particles();
+  private readonly boxes: THREE.InstancedMesh;
+  private readonly jellies: THREE.InstancedMesh;
+  private readonly swirls: THREE.InstancedMesh[] = [];
+  private readonly blastRings: THREE.Mesh[] = [];
+  private readonly dummy = new THREE.Object3D();
+  private time = 0;
+  private shake = 0;
+  private kick = 0;
+  private camYaw = 0;
+  private camReady = false;
+  private camPos = new THREE.Vector3();
+  private sky!: THREE.Object3D;
+  private slowFrames = 0;
+  quality: Quality = 'high';
+  reducedMotion = false;
+
+  constructor(canvas: HTMLCanvasElement, readonly track: Track) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.scene.fog = new THREE.Fog('#CDEBF3', 170, 620);
+    this.scene.add(new THREE.HemisphereLight('#E4F4FF', '#C3E7A6', 1.75));
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sc = this.sun.shadow.camera;
+    sc.left = sc.bottom = -48;
+    sc.right = sc.top = 48;
+    sc.near = 10;
+    sc.far = 190;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.05;
+    this.scene.add(this.sun, this.sun.target);
+    this.world = buildWorld(track);
+    this.sky = this.world.group.getObjectByName('sky')!;
+    this.scene.add(this.world.group, this.fx.points);
+
+    const q = canvasTexture(256, 256, (c) => {
+      c.fillStyle = C.lemon; c.fillRect(0, 0, 256, 256);
+      c.strokeStyle = C.lemonDark; c.lineWidth = 18; c.strokeRect(9, 9, 238, 238);
+      c.fillStyle = C.ink; c.font = '210px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('?', 128, 140);
+    });
+    this.boxes = new THREE.InstancedMesh(new RoundedBoxGeometry(1.7, 1.7, 1.7, 3, 0.28), toon({ map: q, emissive: C.lemon, emissiveIntensity: 0.18 }), 64);
+    const goo = new Sculpt().ball('#F49AC1', 1.5, [0, 0.1, 0], [1, 0.42, 1], 20).ball('#FBC3DA', 0.5, [0.4, 0.55, 0.3], [1, 0.4, 1], 10).ball('#F49AC1', 0.6, [-0.7, 0.3, -0.5], [1, 0.8, 1], 10)
+      .ring(C.coral, 1.65, 0.24, [0, 0.12, 0], [Math.PI / 2, 0, 0], 1, 26).build();
+    this.jellies = new THREE.InstancedMesh(goo, toon(), 24);
+    for (const [i, c] of [C.teal, C.cream, C.teal, C.cream, C.coral].entries()) {
+      const r = 0.45 + i * 0.36;
+      const g = new Sculpt().ring(c, r, 0.2 + i * 0.03, [0.12 * (i % 2 ? 1 : -1), 0.3 + i * 0.72, 0], [Math.PI / 2 + 0.12, 0, 0], 1, 18).build();
+      this.swirls.push(new THREE.InstancedMesh(g, toon(), 8));
+    }
+    for (const m of [this.boxes, this.jellies, ...this.swirls]) {
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.count = 0;
+      this.scene.add(m);
+    }
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(1, 0.07, 8, 40), new THREE.MeshBasicMaterial({ color: C.lemon, transparent: true, opacity: 0.85 }));
+      m.rotation.x = Math.PI / 2;
+      m.visible = false;
+      this.blastRings.push(m);
+      this.scene.add(m);
+    }
+  }
+
+  setQuality(q: Quality) {
+    this.quality = q;
+    this.renderer.shadowMap.enabled = q === 'high';
+    this.sun.castShadow = q === 'high';
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (m && 'needsUpdate' in m) m.needsUpdate = true;
+    });
+    this.resize();
+  }
+
+  resize() {
+    const el = this.renderer.domElement;
+    const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.quality === 'high' ? 2 : 1));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.fx.material.uniforms.uScale.value = h * this.renderer.getPixelRatio() * 0.75;
+  }
+
+  setRacers(styles: RacerStyle[]) {
+    for (const s of this.seats) {
+      this.scene.remove(s.m.root, s.shadow, s.bubble);
+      s.m.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    }
+    this.seats = styles.map((style) => {
+      const m = buildRacer(style);
+      const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.35, 24), new THREE.MeshBasicMaterial({ color: C.ink, transparent: true, opacity: 0.28, depthWrite: false }));
+      shadow.rotation.order = 'YXZ';
+      const bubble = new THREE.Mesh(
+        new THREE.SphereGeometry(2.05, 24, 16),
+        new THREE.ShaderMaterial({
+          transparent: true, depthWrite: false, uniforms: { t: uniforms.uTime },
+          vertexShader: 'uniform float t; varying float r; varying float y; void main(){ vec3 p = position * (1.0 + 0.03 * sin(t*7.0 + position.y*3.0)); vec4 mv = modelViewMatrix*vec4(p,1.0); vec3 n = normalize(normalMatrix*normal); r = 1.0 - abs(dot(n, normalize(-mv.xyz))); y = position.y; gl_Position = projectionMatrix*mv; }',
+          fragmentShader: 'varying float r; varying float y; void main(){ vec3 c = mix(vec3(0.45,0.92,0.88), vec3(0.85,0.75,1.0), 0.5+0.5*sin(y*2.0)); gl_FragColor = vec4(c, 0.12 + step(0.62, r)*0.55); }',
+        }),
+      );
+      bubble.visible = false;
+      this.scene.add(m.root, shadow, bubble);
+      return { style, m, shadow, bubble, squash: 0, squashV: 0, roll: 0, hop: 0, hatT: 0, throwT: 0, cheer: 0, yaw: 0 };
+    });
+    this.fx.clear();
+    this.camReady = false;
+  }
+
+  cut() {
+    this.camReady = false;
+  }
+
+  cheer(id: number, seconds: number) {
+    this.seats[id].cheer = seconds;
+  }
+
+  /** Turn what happened in the race into flashes, puffs and camera kicks. */
+  handle(e: GameEvent, race: Race, me: number) {
+    if (!('kart' in e)) return;
+    const k = race.karts[e.kart], s = this.seats[e.kart];
+    const mine = e.kart === me;
+    const back = { x: k.x - Math.sin(k.yaw) * 1.6, z: k.z - Math.cos(k.yaw) * 1.6 };
+    switch (e.type) {
+      case 'hop': s.squashV += 2.4; break;
+      case 'land':
+        s.squashV -= clamp((e.power ?? 5) * 0.55, 2, 7);
+        this.fx.burst(k.x, k.y + 0.2, k.z, 10, [C.cream, '#E8DDF8'], 5, 0.9, 0.5);
+        if (mine) this.shake = Math.max(this.shake, 0.25);
+        break;
+      case 'trick':
+        s.hop = 1;
+        this.fx.burst(k.x, k.y + 1, k.z, 12, [C.lemon, C.cream], 6, 0.8, 0.6, { star: true });
+        break;
+      case 'driftTier':
+        this.fx.burst(back.x, k.y + 0.4, back.z, 12, [SPARK[e.tier]], 7, 0.7, 0.4, { star: true, gravity: 12 });
+        break;
+      case 'driftBoost':
+        s.squashV -= 3;
+        this.fx.burst(back.x, k.y + 0.5, back.z, 16, [SPARK[e.tier], C.cream], 9, 1, 0.45);
+        if (mine) { this.kick = 0.5 + e.tier * 0.28; this.shake = 0.1 * e.tier; }
+        break;
+      case 'pad': case 'slip': case 'startBoost':
+        s.squashV -= 2.6;
+        this.fx.burst(back.x, k.y + 0.5, back.z, 14, [C.green, C.cream], 8, 1, 0.45);
+        if (mine) { this.kick = 0.9; this.shake = Math.max(this.shake, 0.18); }
+        break;
+      case 'wall':
+        s.squashV += 4;
+        this.fx.burst(k.x, k.y + 0.8, k.z, 10, [C.greenLight, C.cream], 6, 0.8, 0.5, { gravity: 9 });
+        if (mine) this.shake = Math.max(this.shake, 0.3);
+        break;
+      case 'bump':
+        s.squashV += 3;
+        this.fx.burst((k.x + race.karts[e.other].x) / 2, k.y + 0.9, (k.z + race.karts[e.other].z) / 2, 6, [C.lemon, C.cream], 5, 0.8, 0.35, { star: true });
+        if (mine || e.other === me) this.shake = Math.max(this.shake, 0.16);
+        break;
+      case 'hit':
+        s.squashV -= 6;
+        s.hatT = 1.1;
+        this.fx.burst(k.x, k.y + 1.4, k.z, 22, e.item === 'jelly' ? ['#F49AC1', C.coral] : [C.lemon, C.coral, C.cream], 8, 1.2, 0.8, { star: e.item !== 'jelly', gravity: 10 });
+        if (mine) { this.shake = 0.7; this.kick = -0.5; }
+        break;
+      case 'blocked': this.fx.burst(k.x, k.y + 1.2, k.z, 26, [C.teal, C.cream, C.lilac], 9, 0.7, 0.5); break;
+      case 'box': this.fx.burst(k.x, k.y + 1.4, k.z, 14, [C.lemon, C.cream, C.tangerine], 8, 0.8, 0.6, { star: true, gravity: 12 }); break;
+      case 'useItem':
+        s.throwT = 0.4;
+        if (e.item === 'spring') this.fx.burst(k.x, k.y + 0.3, k.z, 18, [C.lemon, C.cream], 8, 1, 0.5);
+        if (mine && (e.item === 'spring' || e.item === 'kazoo')) { this.kick = 0.8; this.shake = 0.25; }
+        break;
+      case 'respawn': this.fx.burst(k.x, k.y + 1, k.z, 20, [C.lilac, C.cream], 6, 1, 0.6); break;
+      case 'finish':
+        s.cheer = 99;
+        this.fx.burst(k.x, k.y + 3, k.z, mine ? 120 : 24, CONFETTI, 14, 0.7, 2.2, { gravity: 9, up: 5 });
+        break;
+      default: break;
+    }
+  }
+
+  /** Draw one frame. `alpha` blends between the last two physics steps. */
+  draw(race: Race, alpha: number, dt: number, me: number, shot: Shot) {
+    this.time += dt;
+    uniforms.uTime.value = this.time;
+    race.karts.forEach((k, i) => this.poseKart(this.seats[i], k, race, alpha, dt));
+    this.poseItems(race, alpha);
+    const kart = race.karts[me];
+    const root = this.seats[me].m.root.position;
+    uniforms.uPlayer.value.copy(root);
+    this.aim(kart, root, dt, shot, race);
+    this.sun.target.position.copy(root);
+    // Snap the light to whole texels, so shadow edges don't crawl.
+    const snap = 96 / 2048 * 8;
+    this.sun.target.position.set(Math.round(root.x / snap) * snap, root.y, Math.round(root.z / snap) * snap);
+    this.sun.position.copy(this.sun.target.position).add(new THREE.Vector3(48, 78, -34));
+    this.world.update(this.time);
+    this.fx.update(dt);
+    this.sky.position.copy(this.camera.position);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Drop to low quality after a sustained spell of slow frames. */
+  watchSpeed(dt: number) {
+    if (this.quality === 'low') return false;
+    this.slowFrames = dt > 1 / 38 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 0.5);
+    if (this.slowFrames < 110) return false;
+    this.slowFrames = 0;
+    return true;
+  }
+
+  private poseKart(s: Seat, k: Kart, race: Race, alpha: number, dt: number) {
+    const { root, body, driver, heads, arms, hat, neck, wheels } = s.m;
+    const x = lerp(k.px, k.x, alpha), y = lerp(k.py, k.y, alpha), z = lerp(k.pz, k.z, alpha);
+    const heading = k.pyaw + angDiff(k.yaw, k.pyaw) * alpha;
+    s.yaw = heading;
+    root.position.set(x, y, z);
+    const spinning = k.spin > 0 ? (1 - Math.pow(1 - k.spin / 1.15, 2)) * Math.PI * 4 : 0;
+    s.hop = Math.max(0, s.hop - dt * 1.7);
+    const trick = s.hop > 0 ? (1 - s.hop) * Math.PI * 2 : 0;
+    root.rotation.set(0, heading - k.slide + spinning + trick, 0, 'YXZ');
+    const v = Math.max(6, Math.abs(k.speed));
+    const pitch = clamp(-Math.atan2(k.vy, v) * (k.grounded ? 1 : 0.5), -0.5, 0.5);
+    const rate = damp(k.grounded ? 18 : 7, dt);
+    root.rotation.x = s.m.root.userData.pitch = lerp(root.userData.pitch ?? 0, pitch, rate);
+
+    // Springy body: squash and stretch with a bit of overshoot.
+    s.squashV += (-s.squash * 190 - s.squashV * 11) * dt;
+    s.squash = clamp(s.squash + s.squashV * dt, -0.34, 0.34);
+    const idle = Math.abs(k.speed) < 1 ? Math.sin(this.time * 19 + k.id) * 0.006 : Math.sin(this.time * 34 + k.id) * 0.004;
+    const q = s.squash + idle;
+    body.scale.set(1 - q * 0.45, 1 + q, 1 - q * 0.45);
+    s.roll = lerp(s.roll, k.steer * 0.1 + k.drift * 0.13, damp(8, dt));
+    body.rotation.set(k.boost > 0 ? -0.1 : 0, 0, -s.roll);
+    body.position.y = 0;
+
+    for (const w of wheels) {
+      if (w.front) w.pivot.rotation.y = -k.steer * 0.42 + k.slide * 0.7;
+      w.spin.rotation.x += (k.speed / 0.47) * dt;
+      const wob = 1 + Math.sin(this.time * 30) * 0.03 * Math.min(1, v / 20);
+      w.pivot.scale.x = (w.front ? 0.92 : 1.05) * wob * (1 + Math.abs(k.steer) * 0.12);
+    }
+
+    // The driver.
+    s.cheer = Math.max(0, s.cheer - dt);
+    s.throwT = Math.max(0, s.throwT - dt);
+    const happy = s.cheer > 0;
+    const jig = happy ? Math.abs(Math.sin(this.time * 9)) : 0;
+    driver.position.y = 0.62 + jig * 0.4;
+    driver.rotation.set(k.boost > 0 ? 0.16 : 0, happy ? Math.sin(this.time * 4.5) * 0.5 : 0, -k.steer * 0.14 - k.drift * 0.2);
+    heads.forEach((h, i) => {
+      const sulk = race.time > 0 && k.finished && k.place > 4 && !happy;
+      h.rotation.set(
+        (k.boost > 0 ? -0.18 : 0) + Math.sin(this.time * 6 + i * 2 + k.id) * 0.035 + (sulk ? 0.4 : 0) + (k.sticky > 0 ? Math.sin(this.time * 30) * 0.08 : 0),
+        k.look ? 2.4 : -k.steer * 0.35 - k.drift * 0.25 + (heads.length > 1 && k.drift ? Math.sin(this.time * 16) * 0.35 * (i ? 1 : -1) : 0),
+        Math.sin(this.time * 4.3 + i + k.id) * 0.05 + (k.spin > 0 ? Math.sin(this.time * 25) * 0.25 : 0) + s.roll * 0.5,
+      );
+    });
+    arms.forEach((a, i) => {
+      const up = happy ? -1.9 - Math.sin(this.time * 14 + i) * 0.4 : i === 0 && s.throwT > 0 ? -2.2 * (s.throwT / 0.4) : k.spin > 0 ? -1.6 : 0;
+      a.rotation.set(up, 0, (i ? -1 : 1) * k.steer * -0.18);
+    });
+    if (neck) {
+      const reach = k.boost > 0 ? 0.75 : 0;
+      neck.rotation.x = lerp(neck.rotation.x, reach, damp(9, dt));
+      neck.scale.y = lerp(neck.scale.y, k.boost > 0 ? 1.35 : 1, damp(9, dt));
+    }
+    if (hat) {
+      s.hatT = Math.max(0, s.hatT - dt);
+      const f = s.hatT > 0 ? s.hatT / 1.1 : 0;
+      hat.position.y = 0.56 + Math.sin(f * Math.PI) * 2.2;
+      hat.rotation.z = 0.16 + f * Math.PI * 4;
+    }
+
+    const ground = k.spot.y;
+    s.shadow.position.set(x, ground + 0.09, z);
+    const ahead = this.track.height(k.spot.s + 0.8, k.spot.l), behind = this.track.height(k.spot.s - 0.8, k.spot.l);
+    s.shadow.rotation.set(-Math.PI / 2 - (k.spot.surface === 'cut' ? 0 : Math.atan2(ahead - behind, 1.6)), heading, 0);
+    const h = Math.max(0, y - ground);
+    s.shadow.scale.setScalar(clamp(1.1 - h * 0.08, 0.5, 1.1));
+    s.bubble.visible = k.shield > 0 && (k.shield > 1.5 || Math.sin(this.time * 22) > 0);
+    s.bubble.position.set(x, y + 1.15, z);
+
+    // Skip ink lines on far karts, and karts that would fill the lens.
+    const lens = this.camera.position.distanceTo(root.position);
+    const inked = lens < (this.quality === 'high' ? 60 : 22);
+    for (const o of s.m.outlines) o.visible = inked;
+    root.visible = lens > 2.6;
+
+    this.trails(k, x, y, z, heading - k.slide, dt);
+  }
+
+  private trails(k: Kart, x: number, y: number, z: number, yaw: number, dt: number) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const often = (perSec: number) => Math.random() < perSec * dt;
+    const at = (side: number, behind: number) => [x - fx * behind - fz * side, z - fz * behind + fx * side] as const;
+    if (k.drift !== 0 && k.grounded) {
+      for (const side of [-1, 1]) {
+        if (!often(k.tier ? 46 : 20)) continue;
+        const [a, b] = at(side, 1.15);
+        const r = () => (Math.random() - 0.5) * 3.5;
+        this.fx.emit(a, y + 0.2, b, -fx * 4 + r(), 2 + Math.random() * 4, -fz * 4 + r(), k.tier ? SPARK[k.tier] : '#EDE6FA', k.tier ? 0.42 + k.tier * 0.1 : 0.7, 0.35, { gravity: 14, star: k.tier > 0 });
+      }
+    }
+    if (k.boost > 0 && often(70)) {
+      const [a, b] = at((Math.random() < 0.5 ? -1 : 1) * 0.35, 1.7);
+      this.fx.emit(a, y + 0.75, b, -fx * 5, 0.6, -fz * 5, Math.random() < 0.5 ? C.tangerine : C.lemon, 0.5, 0.24);
+    }
+    if (k.grounded && k.spot.surface !== 'road' && Math.abs(k.speed) > 6 && often(26)) {
+      const [a, b] = at(Math.random() < 0.5 ? -1 : 1, 1);
+      this.fx.emit(a, y + 0.2, b, 0, 2, 0, k.spot.surface === 'cut' ? '#F7D58C' : C.greenLight, 0.6, 0.5, { gravity: 5, grow: 0.6 });
+    }
+    if (k.sticky > 0 && often(20)) this.fx.emit(x, y + 0.5, z, (Math.random() - 0.5) * 4, 3, (Math.random() - 0.5) * 4, '#F49AC1', 0.5, 0.6, { gravity: 9 });
+    if (k.spin > 0 && often(16)) this.fx.emit(x + Math.cos(this.time * 9) * 1.1, y + 2.7, z + Math.sin(this.time * 9) * 1.1, 0, 0.4, 0, C.lemon, 0.7, 0.4, { star: true });
+    if (k.slip > 0.35 && often(24)) {
+      const [a, b] = at((Math.random() - 0.5) * 3, -1.5);
+      this.fx.emit(a, y + 0.6 + Math.random() * 1.4, b, -fx * 12, 0, -fz * 12, C.cream, 0.35, 0.3);
+    }
+  }
+
+  private poseItems(race: Race, alpha: number) {
+    const o = this.dummy;
+    let n = 0;
+    for (const b of race.boxes) {
+      const grow = b.wait > 0 ? clamp(1 - b.wait * 3, 0, 1) : 1;
+      if (grow <= 0) continue;
+      o.position.set(b.x, b.y + 1.35 + Math.sin(this.time * 3 + b.id) * 0.18, b.z);
+      o.rotation.set(0.25, this.time * 1.6 + b.id, 0.15);
+      o.scale.setScalar(grow);
+      o.updateMatrix();
+      this.boxes.setMatrixAt(n++, o.matrix);
+    }
+    this.boxes.count = n;
+    this.boxes.instanceMatrix.needsUpdate = true;
+
+    race.jellies.forEach((j, i) => {
+      const pop = Math.min(1, j.age * 5);
+      const w = Math.sin(this.time * 7 + j.id) * 0.07;
+      o.position.set(j.x, j.y + 0.05, j.z);
+      o.rotation.set(0, j.id, 0);
+      o.scale.set(pop * (1 + w), pop * (1 - w * 1.5), pop * (1 + w));
+      o.updateMatrix();
+      this.jellies.setMatrixAt(i, o.matrix);
+    });
+    this.jellies.count = race.jellies.length;
+    this.jellies.instanceMatrix.needsUpdate = true;
+
+    const live = race.swirls.slice(0, 8);
+    this.swirls.forEach((m, layer) => {
+      live.forEach((w, i) => {
+        const lag = layer * 0.35;
+        o.position.set(lerp(w.px, w.x, alpha) + Math.sin(this.time * 6 - lag) * 0.12 * layer, w.y, lerp(w.pz, w.z, alpha) + Math.cos(this.time * 6 - lag) * 0.12 * layer);
+        o.rotation.set(0, this.time * (14 - layer), 0);
+        o.scale.setScalar(Math.min(1, w.age * 5) * 1.1);
+        o.updateMatrix();
+        m.setMatrixAt(i, o.matrix);
+      });
+      m.count = live.length;
+      m.instanceMatrix.needsUpdate = true;
+    });
+    for (const w of live) if (Math.random() < 0.5) this.fx.emit(w.x, w.y + 0.3, w.z, (Math.random() - 0.5) * 6, 2, (Math.random() - 0.5) * 6, C.cream, 0.7, 0.4);
+
+    this.blastRings.forEach((m, i) => {
+      const b = race.blasts[i];
+      m.visible = !!b;
+      if (!b) return;
+      const t = clamp(b.age / BLAST.time, 0, 1);
+      m.position.set(b.x, b.y + 0.9, b.z);
+      m.scale.set(1 + t * BLAST.radius, 1 + t * BLAST.radius, 8 * (1 - t * 0.5));
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - t * t);
+    });
+  }
+
+  private aim(k: Kart, p: THREE.Vector3, dt: number, shot: Shot, race: Race) {
+    const cam = this.camera;
+    const seat = this.seats[k.id];
+    this.shake = Math.max(0, this.shake - dt * 1.3);
+    this.kick = lerp(this.kick, 0, damp(3, dt));
+    let fov = 66;
+    const want = new THREE.Vector3(), look = new THREE.Vector3();
+    const tall = cam.aspect < 0.8 ? 1.35 : 1;
+
+    if (shot === 'garage') {
+      const a = seat.yaw - 0.55 + Math.sin(this.time * 0.35) * 0.12;
+      const wide = cam.aspect > 1.25;
+      const d = wide ? 6.4 : 11;
+      want.set(p.x + Math.sin(a) * d, p.y + 2.1, p.z + Math.cos(a) * d);
+      // Slide the kart towards the free side of the screen.
+      const side = wide ? 1.75 : 0;
+      look.set(p.x - Math.cos(a) * side, p.y + (wide ? 1.25 : -0.9), p.z + Math.sin(a) * side);
+      fov = 46;
+    } else if (shot === 'finish') {
+      const a = seat.yaw + 2.6 + this.time * 0.22;
+      want.set(p.x + Math.sin(a) * 6.5, p.y + 2.4, p.z + Math.cos(a) * 6.5);
+      look.set(p.x, p.y + 1.3, p.z);
+      fov = 56;
+    } else if (shot === 'intro') {
+      const t = clamp((race.time + 3.6) / 1.5, 0, 1);
+      const e = t * t * (3 - 2 * t);
+      const a = seat.yaw + lerp(0.9, Math.PI, e);
+      const d = lerp(17, 6.6, e);
+      want.set(p.x + Math.sin(a) * d, p.y + lerp(8, 3.3, e), p.z + Math.cos(a) * d);
+      look.set(p.x + Math.sin(seat.yaw) * 5 * e, p.y + 1.35, p.z + Math.cos(seat.yaw) * 5 * e);
+      this.camYaw = seat.yaw;
+      this.camReady = false;
+    } else {
+      const target = k.dir - k.slide * 0.32;
+      if (!this.camReady) this.camYaw = k.dir;
+      this.camYaw += angDiff(target, this.camYaw) * damp(6.5, dt);
+      const flip = shot === 'back' ? Math.PI : 0;
+      const a = this.camYaw + flip;
+      const fast = clamp(k.speed / 30, 0, 1.4);
+      const d = (6.3 - this.kick * 0.9) * tall;
+      want.set(p.x - Math.sin(a) * d, p.y + 3.25 * tall, p.z - Math.cos(a) * d);
+      look.set(p.x + Math.sin(a) * 5.5, p.y + 1.35, p.z + Math.cos(a) * 5.5);
+      fov = 64 + fast * 11 + (k.boost > 0 ? 8 : 0) + this.kick * 7;
+    }
+
+    if (!this.camReady || shot !== 'race') this.camPos.copy(want);
+    else {
+      this.camPos.x = want.x;
+      this.camPos.z = want.z;
+      this.camPos.y = lerp(this.camPos.y, want.y, damp(9, dt));
+    }
+    if (shot === 'race') this.camReady = true;
+    const floor = this.track.locate(this.camPos.x, this.camPos.z, k.spot.hint);
+    this.camPos.y = Math.max(this.camPos.y, floor.y + 1.2);
+    cam.position.copy(this.camPos);
+    if (this.shake > 0 && !this.reducedMotion) {
+      const s = this.shake * this.shake * 0.9 + this.shake * 0.12;
+      cam.position.x += Math.sin(this.time * 71) * s * 0.4;
+      cam.position.y += Math.sin(this.time * 83) * s * 0.4;
+    }
+    cam.lookAt(look);
+    if (cam.aspect < 0.8 && shot === 'race') fov += 10;
+    cam.fov = shot === 'race' ? lerp(cam.fov, this.reducedMotion ? 70 : fov, damp(7, dt)) : fov;
+    cam.updateProjectionMatrix();
+  }
+}
