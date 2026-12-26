@@ -439,8 +439,8 @@ export class Kart {
   private vertical(dt: number, before: Spot, track: Track, emit: (e: GameEvent) => void) {
     const ground = this.spot.y;
     const climb = clamp((ground - before.y) / dt, -40, 40);
-    const c = track.def.canyon, lip = c.s + c.len;
-    if (before.s <= lip && this.spot.s > lip && this.spot.s < lip + 10 && this.spot.off < 3 && this.y - before.y < 1.5) {
+    const c = track.def.canyon, lip = c ? c.s + c.len : 0;
+    if (c && before.s <= lip && this.spot.s > lip && this.spot.s < lip + 10 && this.spot.off < 3 && this.y - before.y < 1.5) {
       // The canyon ramp always throws far enough, however slowly you got here.
       this.leap(TUNE.launch);
       this.glide = true;

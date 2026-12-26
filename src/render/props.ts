@@ -226,11 +226,11 @@ function weld(g: THREE.BufferGeometry) {
 }
 
 /** A clump of grass: a few crossed pictures of blades, lit like the ground below. */
-export function tuft() {
+export function tuft(colour: string) {
   const s = new Sculpt(), { from } = dice(12);
   for (let i = 0; i < 4; i++) {
     const a = i * 0.785 + from(-0.2, 0.2);
-    s.leaves('blades', tone('#5F8A33', from(0.8, 1.05)), [from(-0.25, 0.25), 0.26, from(-0.25, 0.25)], new THREE.Vector3(from(-0.15, 0.15), 1, from(-0.15, 0.15)), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 1.15, from(0.5, 0.65), [0, -4, 0]);
+    s.leaves('blades', tone(colour, from(0.8, 1.05)), [from(-0.25, 0.25), 0.26, from(-0.25, 0.25)], new THREE.Vector3(from(-0.15, 0.15), 1, from(-0.15, 0.15)), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), 1.15, from(0.5, 0.65), [0, -4, 0]);
   }
   return s.build();
 }

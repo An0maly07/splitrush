@@ -17,15 +17,17 @@ export interface TrackDef {
   /** Rolling bumps in the road. */
   ripples: (Span & { height: number; wave: number })[];
   /** A big ramp, then a gap to glide over. */
-  canyon: { s: number; len: number; h: number; land: number };
+  canyon?: { s: number; len: number; h: number; land: number };
   bridges: Span[];
-  tunnel: Span;
+  tunnel?: Span;
   /** Stretches with a soft hedge on both sides. Everywhere else is open. */
   hedges: Span[];
   /** Springy mushrooms set into the road. */
   boings: { s: number; l: number }[];
   pads: { s: number; l: number }[];
   boxRows: number[];
+  /** Where people cheer, besides the start and the jumps. */
+  crowds: number[];
   land: LandDef;
 }
 
@@ -81,11 +83,9 @@ export class Track {
       });
     };
     verge(def.bridges, 1.4);
-    verge([def.tunnel], 4);
-    const c = def.canyon, lip = c.s + c.len, mid = this.main.at((lip + c.land) / 2);
-    this.land = new Land(this.main, (i) => this.onBridge(i * this.main.step), def.land, {
-      x: mid.x, z: mid.z, tx: mid.tx, tz: mid.tz, rx: -mid.tz, rz: mid.tx, half: (c.land - lip) / 2, west: 230, east: 700, floor: this.main.at(c.land).y - 46,
-    });
+    if (def.tunnel) verge([def.tunnel], 4);
+    const c = def.canyon;
+    this.land = new Land(this.main, (i) => this.onBridge(i * this.main.step), def.land, c ? this.chasm(c) : null);
     this.line = this.racingLine();
     this.boings = [
       ...def.boings.map((b) => this.place(b.s, b.l)),
@@ -93,11 +93,17 @@ export class Track {
     ];
   }
 
+  /** The cut through the land under the gap in the road. */
+  private chasm(c: { s: number; len: number; land: number }) {
+    const lip = c.s + c.len, mid = this.main.at((lip + c.land) / 2);
+    return { x: mid.x, z: mid.z, tx: mid.tx, tz: mid.tz, rx: -mid.tz, rz: mid.tx, half: (c.land - lip) / 2, west: 230, east: 700, floor: this.main.at(c.land).y - 46 };
+  }
+
   /** Ramps and ripples on top of the plain road. */
   rampHeight(s: number, l: number) {
     let y = 0;
     const c = this.def.canyon;
-    for (const r of [...this.def.ramps, c]) {
+    for (const r of (c ? [...this.def.ramps, c] : this.def.ramps)) {
       const d = mod(s - r.s, this.length);
       if (d < r.len) {
         const hw = this.main.at(s).hw;
@@ -115,7 +121,7 @@ export class Track {
   /** True over the gap in the road. */
   isGap(s: number) {
     const c = this.def.canyon;
-    return s > c.s + c.len && s < c.land;
+    return !!c && s > c.s + c.len && s < c.land;
   }
 
   onBridge(s: number) {
@@ -125,7 +131,8 @@ export class Track {
   /** What stands along the edge of the road here, if anything. */
   walled(s: number): 'rail' | 'log' | 'hedge' | null {
     if (this.onBridge(s)) return 'rail';
-    if (s > this.def.tunnel.from && s < this.def.tunnel.to) return 'log';
+    const t = this.def.tunnel;
+    if (t && s > t.from && s < t.to) return 'log';
     return this.def.hedges.some((h) => s > h.from && s < h.to) ? 'hedge' : null;
   }
 
@@ -249,6 +256,7 @@ export const SPRING_HOLLOW: TrackDef = {
     { s: 3366, l: -7 }, { s: 3706, l: 7 }, { s: 3916, l: 0 }, { s: 4187, l: 6 }, { s: 4548, l: -6 }, { s: 4806, l: 0 }, { s: 5209, l: 6 },
   ],
   boxRows: [339, 956, 1466, 1966, 2596, 3256, 3826, 4391, 4979],
+  crowds: [706, 1066, 2666, 3566, 4500, 5060],
   land: {
     coast: 330,
     peaks: [

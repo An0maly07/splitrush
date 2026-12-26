@@ -45,6 +45,10 @@ button:focus-visible { outline: 4px solid var(--tangerine); outline-offset: 3px;
 #drivers button { border-radius: 20px; padding: 4px 0 6px; font-size: 13px; letter-spacing: -0.02em; line-height: 1.1; display: grid; justify-items: center; align-content: start; gap: 4px; }
 #drivers svg { width: 100%; max-width: 72px; }
 #levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+#maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+#maps button { min-height: 40px; padding: 3px 6px; border-radius: 14px; font-size: 13px; line-height: 1.1; display: flex; align-items: center; justify-content: center; gap: 6px; }
+@media (pointer: coarse) { #maps button { min-height: 48px; } }
+#maps i { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); }
 [role='radio'][aria-checked='true'] { background: var(--teal); }
 #drivers [aria-checked='true'] { background: var(--lemon); }
 
@@ -152,6 +156,7 @@ body.touch #caller { bottom: auto; top: 172px; max-width: 58vw; font-size: 15px;
   .logo { font-size: 58px; }
   #menu { justify-content: start; }
   #menu .panel { padding: 14px; gap: 7px; }
+  #tag { display: none; }
   .sheet .panel { padding: 14px; gap: 8px; }
   #table li { padding: 2px 10px; }
 }
@@ -163,6 +168,8 @@ body.touch #caller { bottom: auto; top: 172px; max-width: 58vw; font-size: 15px;
   body.touch #hint { bottom: auto; top: 280px; font-size: 15px; padding: 5px 12px; }
   #item { top: calc(92px + env(safe-area-inset-top, 0px)); }
   #drivers button { font-size: 12px; letter-spacing: -0.045em; }
+  #maps button { padding-inline: 3px; }
+  #maps i { display: none; }
   body.touch #map { top: calc(92px + env(safe-area-inset-top, 0px)); }
   body.touch #caller { top: 216px; max-width: calc(100vw - 32px); width: max-content; }
   #big { top: 36%; }

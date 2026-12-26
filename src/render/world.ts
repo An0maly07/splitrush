@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CLOUD_SEA, VERGE, type Solid, type SolidKind } from '../sim/land';
 import { Rng, clamp, mod, smooth } from '../sim/math';
 import { BOING_RADIUS, PAD_HALF, PAD_LEN, type Track } from '../sim/track';
+import { look } from './looks';
 import { Meadow } from './meadow';
 import * as shape from './props';
 import { skyMaterial } from './sky';
@@ -15,7 +16,11 @@ export interface World {
   update(time: number, dt: number, eye: THREE.Vector3, detail: number): void;
 }
 
-const CENTRE = { x: 540, z: 170 };
+/** The rectangle the lap fits in. */
+function bounds(track: Track) {
+  const xs = track.main.samples.map((s) => s.x), zs = track.main.samples.map((s) => s.z);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+}
 /** Trees further than this are drawn from simpler shapes. */
 const NEAR = 125;
 type V3 = [number, number, number];
@@ -34,7 +39,7 @@ export function buildWorld(track: Track): World {
   const meadow = new Meadow(track, group);
   const boings = trampolines(track, group);
   const balloons = arch(track, group);
-  sky(group, rng);
+  sky(track, group, rng);
   const culled = group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && !!o.userData.reach);
   const lift = balloons.map((b) => b.position.y);
   return {
@@ -109,13 +114,13 @@ function stops(track: Track, from: number, to: number) {
     out.add(r.s + r.len + 0.01);
   }
   const c = track.def.canyon;
-  if (c.s >= from && c.s < to) for (let d = 0; d < c.len; d += 1) out.add(c.s + d);
+  if (c && c.s >= from && c.s < to) for (let d = 0; d < c.len; d += 1) out.add(c.s + d);
   return [...out].sort((a, b) => a - b);
 }
 
 function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
   const { main, def } = track;
-  const L = track.length, lip = def.canyon.s + def.canyon.len - 0.02;
+  const L = track.length, gap = def.canyon, lip = gap ? gap.s + gap.len - 0.02 : 0;
   const parts: THREE.Mesh[] = [];
   const add = (g: THREE.BufferGeometry, m: THREE.Material) => parts.push(new THREE.Mesh(g, m));
 
@@ -129,7 +134,7 @@ function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
   let at = 0;
   for (const b of def.bridges) { cuts.push({ from: at, to: b.from, wood: false }, { ...b, wood: true }); at = b.to; }
   cuts.push({ from: at, to: L, wood: false });
-  const runs = cuts.flatMap((c) => (c.from < lip && c.to > def.canyon.land ? [{ ...c, to: lip }, { ...c, from: def.canyon.land }] : [c]));
+  const runs = cuts.flatMap((c) => (gap && c.from < lip && c.to > gap.land ? [{ ...c, to: lip }, { ...c, from: gap.land }] : [c]));
 
   for (const run of runs) {
     const S = stops(track, run.from, run.to);
@@ -175,7 +180,7 @@ function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
     }
   }
   // Rock faces where the road breaks off.
-  for (const [s, way] of [[lip, 1], [def.canyon.land, -1]] as const) {
+  for (const [s, way] of gap ? [[lip, 1], [gap.land, -1]] as const : []) {
     const p = main.at(s), w = p.hw + 1.3;
     const line = [-1, -0.66, -0.33, 0, 0.33, 0.66, 1].map((k) => k * w * way);
     add(strip([0, -3, -9, -18].map((drop, i) => across(track, s + (i ? 0.2 * way : 0) - i * way * 0.5, line, drop - (i ? 0 : 0.03), 10).map((q) => (i ? { ...q, y: p.y + drop } : q)))), cliff);
@@ -229,7 +234,7 @@ function roadMeshes(track: Track, group: THREE.Group, grass: THREE.Material) {
   });
   const ramp = ground({ map: arrows('#E8641B') }, 'plank', 0.9);
   const big = ground({ map: arrows('#2F9E55') }, 'plank', 0.9);
-  for (const [r, mat] of [...def.ramps.map((r) => [r, ramp] as const), [def.canyon, big] as const]) {
+  for (const [r, mat] of [...def.ramps.map((r) => [r, ramp] as const), ...(gap ? [[gap, big] as const] : [])]) {
     const hw = main.at(r.s).hw;
     add(decal(r.s, r.len, 0, hw - 0.2, 5.5, 0.06), mat);
     const tip = main.at(r.s + r.len);
@@ -319,6 +324,7 @@ function bridges(track: Track, group: THREE.Group) {
 
 /** A giant hollow log to drive through. */
 function tunnel(track: Track, group: THREE.Group) {
+  if (!track.def.tunnel) return;
   const { from, to } = track.def.tunnel;
   const s = new Sculpt();
   const n = 26;
@@ -391,6 +397,7 @@ function water(track: Track, group: THREE.Group) {
   }
 
   const c = track.land.chasm, { land } = track;
+  if (!c) return;
   const point = (l: number, f: number, y: number) => ({ x: c.x + c.rx * l + c.tx * f, y, z: c.z + c.rz * l + c.tz * f });
   const bed = (l: number) => { const p = point(l, 0, 0); return land.read(land.h, p.x, p.z); };
   let end = 0;
@@ -509,10 +516,10 @@ function plants(track: Track, group: THREE.Group) {
   };
   const forest = (kind: SolidKind, near: (n: number) => THREE.BufferGeometry, far: (n: number) => THREE.BufferGeometry, sway: number, bounce: number) =>
     [0, 1, 2].forEach((n) => both(pick(kind, n), near(n), far(n), sway, bounce));
-  forest('spiral', (n) => shape.fir('#668F45', 31 + n), () => shape.farFir('#668F45'), 0.0025, 0.02);
-  forest('teal', (n) => shape.fir('#578A78', 41 + n), () => shape.farFir('#578A78'), 0.0025, 0.02);
-  forest('pink', (n) => shape.broadleaf('#F2A9BE', 'blossom', 51 + n), (n) => shape.broadleaf('#F2A9BE', 'blossom', 51 + n, 0), 0.003, 0.02);
-  forest('gold', (n) => shape.broadleaf(['#7FA83A', '#8DB03C', '#D9A92C'][n], 'spray', 61 + n), (n) => shape.broadleaf(['#7FA83A', '#8DB03C', '#D9A92C'][n], 'spray', 61 + n, 0), 0.003, 0.02);
+  forest('spiral', (n) => shape.fir(look.fir, 31 + n), () => shape.farFir(look.fir), 0.0025, 0.02);
+  forest('teal', (n) => shape.fir(look.teal, 41 + n), () => shape.farFir(look.teal), 0.0025, 0.02);
+  forest('pink', (n) => shape.broadleaf(look.blossom, 'blossom', 51 + n), (n) => shape.broadleaf(look.blossom, 'blossom', 51 + n, 0), 0.003, 0.02);
+  forest('gold', (n) => shape.broadleaf(look.leaves[n], 'spray', 61 + n), (n) => shape.broadleaf(look.leaves[n], 'spray', 61 + n, 0), 0.003, 0.02);
   ([['#D3352B', '#FBF3E3'], ['#E0A326', '#FBF3E3'], ['#8E6BB8', '#F5EAF8']] as const).forEach(([a, b], i) => both(pick('cap', i), shape.mushroom(a, b), shape.mushroom(a, b, 0), 0.0005, 0.02));
   ([['#EFE6D2', '#6B4A32', '#A34B3A'], ['#E3D3B4', '#54402F', '#4C6A7D'], ['#E8C98A', '#5E4430', '#7C4E68']] as const).forEach(([a, b, c], i) => both(pick('house', i), shape.tower(a, b, c), shape.farTower(a, b, c), 0.0004, 0, 260));
   scatter(group, shape.boulder(), solid(), pick('rock'), 500);
@@ -586,17 +593,19 @@ function roadside(track: Track, group: THREE.Group, rng: Rng) {
 
   // A cheering crowd by the start, the jumps and the bridges.
   const crowd: Spot[][] = [[], [], []];
-  for (const c of [2, 30, ...def.ramps.map((r) => r.s + 16), 706, 1066, def.canyon.land + 40, 2666, 3566, 4500, 5060]) {
+  for (const c of [2, 30, ...def.ramps.map((r) => r.s + 16), ...(def.canyon ? [def.canyon.land + 40] : []), ...def.crowds]) {
     for (let i = 0; i < 34; i++) {
       const s = mod(c + rng.range(-18, 18), L), side = i % 2 ? 1 : -1;
       const p = main.at(s), w = p.hw + rng.range(7.5, 11);
+      if (track.walled(s) || track.isGap(s)) continue;
       const x = p.x + p.rx * w * side, z = p.z + p.rz * w * side;
       crowd[i % 3].push({ x, y: track.locate(x, z, Math.round(s / main.step)).y - 0.05, z, s: rng.range(1.1, 1.8), r: Math.atan2(-p.rx * side, -p.rz * side) });
     }
   }
   // Little herds out in the fields.
+  const box = bounds(track);
   for (let i = 0; i < 46; i++) {
-    const x = rng.range(-250, 1350), z = rng.range(-560, 900), turn = rng.range(0, 6.28);
+    const x = rng.range(box.x0 - 250, box.x1 + 250), z = rng.range(box.z0 - 210, box.z1 + 210), turn = rng.range(0, 6.28);
     for (let j = 0; j < 6; j++) {
       const a = x + rng.range(-11, 11), b = z + rng.range(-11, 11), { land } = track;
       const y = land.read(land.h, a, b);
@@ -647,16 +656,17 @@ function arch(track: Track, group: THREE.Group) {
   return all;
 }
 
-function sky(group: THREE.Group, rng: Rng) {
+function sky(track: Track, group: THREE.Group, rng: Rng) {
+  const box = bounds(track), mid = { x: (box.x0 + box.x1) / 2, z: (box.z0 + box.z1) / 2 };
   const dome = new THREE.Mesh(new THREE.SphereGeometry(2500, 48, 32), skyMaterial(uniforms));
   dome.name = 'sky';
   dome.renderOrder = -1;
   group.add(dome);
 
   // The sea all around.
-  const sea = new THREE.Mesh(new THREE.RingGeometry(1, 5200, 96, 24), waterMaterial(0.12, '#0A3A5A', '#1B7C92'));
+  const sea = new THREE.Mesh(new THREE.RingGeometry(1, 5200, 96, 24), waterMaterial(0.12, look.sea));
   sea.rotation.x = -Math.PI / 2;
-  sea.position.set(CENTRE.x, CLOUD_SEA, CENTRE.z);
+  sea.position.set(mid.x, CLOUD_SEA, mid.z);
   group.add(sea);
 
   // Far islands held up by balloons.
@@ -672,7 +682,7 @@ function sky(group: THREE.Group, rng: Rng) {
   }
   const far: Spot[] = [];
   for (const [a, d, y, s] of [[0.3, 1500, 60, 12], [1.2, 1650, 130, 14], [2.2, 1450, 40, 10], [3.1, 1600, 110, 15], [4.0, 1500, 70, 11], [4.9, 1650, 30, 13], [5.7, 1550, 150, 12]] as const) {
-    far.push({ x: CENTRE.x + Math.cos(a) * d, y, z: CENTRE.z + Math.sin(a) * d, s, r: a });
+    far.push({ x: mid.x + Math.cos(a) * d, y, z: mid.z + Math.sin(a) * d, s, r: a });
   }
   scatter(group, isle.build(), solid({ vertexColors: true, fog: true }), far, -1, false);
 
@@ -685,7 +695,7 @@ function sky(group: THREE.Group, rng: Rng) {
     return s.use('plank').lathe('#7A5638', [[1.3, 0], [1.9, 0.4], [2.1, 2.6], [0.02, 2.5]], {}, 14).build();
   };
   const rides: Spot[][] = [[], [], []];
-  for (let i = 0; i < 21; i++) rides[i % 3].push({ x: rng.range(-150, 1250), y: rng.range(115, 230), z: rng.range(-480, 820), s: rng.range(1, 1.9), r: rng.range(0, 6.28) });
+  for (let i = 0; i < 21; i++) rides[i % 3].push({ x: rng.range(box.x0 - 150, box.x1 + 150), y: rng.range(115, 230), z: rng.range(box.z0 - 130, box.z1 + 130), s: rng.range(1, 1.9), r: rng.range(0, 6.28) });
   [C.coral, C.teal, C.lilac].forEach((c, i) => scatter(group, ride(c), wobbly(0.00012, 0), rides[i], -1, false));
 }
 
@@ -710,7 +720,7 @@ export function minimapPath(track: Track) {
     if (y < CLOUD_SEA + 4) continue;
     const wet = land.water(x, z, y) !== null, cut = land.read(land.rim, x, z) - y > 14;
     const lit = clamp(1 + (land.read(land.h, x + 10, z + 10) - y) * 0.03, 0.8, 1.15);
-    const [r, g, b] = wet || cut ? [52, 128, 158] : land.read(land.trail, x, z) < 1 ? [190, 160, 112] : [104 * lit, 146 * lit, 66 * lit];
+    const [r, g, b] = wet || cut ? [52, 128, 158] : land.read(land.trail, x, z) < 1 ? [190, 160, 112] : look.map.map((v) => v * lit);
     img.data.set([r, g, b, 235], (j * N + i) * 4);
   }
   c.putImageData(img, 0, 0);

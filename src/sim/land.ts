@@ -61,7 +61,7 @@ export class Land {
   private readonly decks: Path['samples'];
   private readonly solidCells = new Map<number, Solid[]>();
 
-  constructor(road: Path, bridged: (i: number) => boolean, readonly def: LandDef, readonly chasm: Chasm) {
+  constructor(road: Path, bridged: (i: number) => boolean, readonly def: LandDef, readonly chasm: Chasm | null) {
     const S = road.samples;
     this.decks = S.filter((_, i) => bridged(i) && i % 3 === 0);
     const reach = def.coast + 130;
@@ -116,7 +116,7 @@ export class Land {
         const shore = def.coast * (1 + 0.2 * Math.sin(x * 0.009 + 0.7) * Math.cos(z * 0.011) + 0.07 * Math.sin(x * 0.03 + z * 0.026));
         const drop = smooth(shore - 26, shore + 42, away);
         y -= drop * drop * 190;
-        y -= Math.max(0, y - this.chasmFloor(x)) * this.carve(x, z);
+        if (chasm) y -= Math.max(0, y - this.chasmFloor(chasm, x)) * this.carve(chasm, x, z);
         this.h[c] = Math.max(y, CLOUD_SEA - 16);
       }
     }
@@ -124,16 +124,15 @@ export class Land {
   }
 
   /** Depth of the canyon here, from 0 at the rim to 1 on the river bed. */
-  private carve(x: number, z: number) {
-    const c = this.chasm;
+  private carve(c: Chasm, x: number, z: number) {
     const f = (x - c.x) * c.tx + (z - c.z) * c.tz, l = (x - c.x) * c.rx + (z - c.z) * c.rz;
     const wob = Math.sin(l * 0.05) * 5 * smooth(20, 60, Math.abs(l)) + Math.sin(l * 0.13) * 2 * smooth(20, 40, Math.abs(l));
     const taper = 1 - smooth(c.west * 0.55, c.west, -l);
     return (1 - smooth(c.half * taper - 13, c.half * taper - 1, Math.abs(f + wob))) * (l > -c.west && l < c.east ? 1 : 0);
   }
 
-  private chasmFloor(x: number) {
-    return this.chasm.floor - smooth(this.chasm.x, this.chasm.x + 300, x) * 6;
+  private chasmFloor(c: Chasm, x: number) {
+    return c.floor - smooth(c.x, c.x + 300, x) * 6;
   }
 
   /** Wide, soft view of the road heights and distances, worked out on a coarse grid. */

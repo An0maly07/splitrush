@@ -6,12 +6,14 @@ import { Sound } from './audio/sound';
 import { RACERS, type RacerStyle } from './render/racers';
 import { View, type Shot } from './render/view';
 import { loadSurfaces } from './render/surfaces';
+import { groundOf, useLook } from './render/looks';
 import { minimapPath } from './render/world';
 import { ITEMS, ITEM_IDS } from './sim/items';
 import { POWERS, TUNE, type GameEvent, type Input, type Power } from './sim/kart';
 import { angDiff } from './sim/math';
 import { DT, Race } from './sim/race';
-import { SPRING_HOLLOW, Track } from './sim/track';
+import { MAPS } from './sim/maps';
+import { Track } from './sim/track';
 import { stayOnRoad } from './ui/assist';
 import { ACTIONS, ACTION_IDS, bind, defaults, keyName, loadBindings, type Action } from './ui/bindings';
 import { say } from './ui/caller';
@@ -29,9 +31,11 @@ const store = {
 const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const ordinal = (n: number) => ['th', 'st', 'nd', 'rd'][n > 3 ? 0 : n];
 const ME = 0;
+/** The map picked last time. Picking another one loads the page again. */
+const MAP = MAPS.find((m) => m.id === store.get('map')) ?? MAPS[0];
 
 class Game {
-  private readonly track = new Track(SPRING_HOLLOW);
+  private readonly track = new Track(MAP);
   private readonly view = new View($<HTMLCanvasElement>('game'), this.track);
   private readonly controls = new Controls(loadBindings(store.get('keys')));
   private readonly hints = new Hints(store.get('hints'), (v) => store.set('hints', v));
@@ -109,12 +113,12 @@ class Game {
 
   /** Each horsepower keeps its own best time. */
   private get bestKey() {
-    return `best.v4.${this.power}`;
+    return MAP === MAPS[0] ? `best.v4.${this.power}` : `best.v4.${MAP.id}.${this.power}`;
   }
 
   private paintBest() {
     const best = store.get(this.bestKey);
-    $('best').textContent = best ? `Your best at ${this.power} horsepower: ${clock(+best)}` : '';
+    $('best').textContent = best ? `Your best on ${MAP.name} at ${this.power} horsepower: ${clock(+best)}` : '';
   }
 
   private start(roam = false) {
@@ -247,6 +251,14 @@ class Game {
   private buildMenu() {
     const drivers = RACERS.slice(0, 4);
     $('drivers').innerHTML = drivers.map((r) => `<button role="radio" id="d-${r.id}">${FACES[r.character]}<span>${r.name.replace('&', '&amp;')}</span></button>`).join('');
+    $('go').textContent = `Race ${MAP.name}`;
+    $('maps').innerHTML = MAPS.map((m) => `<button role="radio" id="m-${m.id}" aria-checked="${m === MAP}"><i style="background:${groundOf(m.id)}"></i>${m.name}</button>`).join('');
+    for (const m of MAPS) $('m-' + m.id).addEventListener('click', () => {
+      if (m === MAP) return;
+      store.set('map', m.id);
+      if (store.get('map') === m.id) location.reload();
+    });
+    $('laps').querySelector('i')!.textContent = `/${MAP.laps}`;
     $('levels').innerHTML = POWERS.map((p) => `<button role="radio" id="l-${p}">${p}</button>`).join('');
     const paint = () => {
       drivers.forEach((r, i) => $('d-' + r.id).setAttribute('aria-checked', String(i === this.pick)));
@@ -287,7 +299,7 @@ class Game {
       'Start holding the gas just as the countdown reaches 1.',
       'Tuck in behind a kart to catch its slipstream.',
       'You can leave the road anywhere. Grass is slow, sandy tracks and lakes are quicker, and a boost ignores all of it.',
-      'Look for the sandy track just before the last hairpin.',
+      'Every map has a sandy short cut. Look for it on the inside of a long bend.',
     ];
     $('tips').innerHTML = tips.map((t) => `<li>${t}</li>`).join('');
     $('itemList').innerHTML = ITEM_IDS.map((i) => `<li>${ITEM_ICONS[i]}<span>${ITEMS[i].name}: ${ITEMS[i].tip.toLowerCase()}</span></li>`).join('');
@@ -494,6 +506,7 @@ async function boot() {
   // Let the loading screen paint before the heavy work.
   await new Promise((r) => setTimeout(r, 40));
   try {
+    useLook(MAP.id);
     await loadSurfaces(8);
     const game = new Game();
     if (import.meta.env.DEV) Object.assign(window, { rushGame: game });

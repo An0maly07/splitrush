@@ -7,7 +7,8 @@ import type { Race } from '../sim/race';
 import type { Track } from '../sim/track';
 import { Particles } from './particles';
 import { buildRacer, type RacerModel, type RacerStyle } from './racers';
-import { SUN_WAY } from './sky';
+import { look } from './looks';
+import { sunWay } from './sky';
 import { C, HAZE, SHELLS, Sculpt, canvasTexture, solid, varnished, uniforms } from './surfaces';
 import { buildWorld, type World } from './world';
 
@@ -72,7 +73,7 @@ export class View {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(68, 1, 0.6, 5600);
   private readonly world: World;
-  private readonly sun = new THREE.DirectionalLight('#FFF0D8', 3.6);
+  private readonly sun = new THREE.DirectionalLight(look.sun, look.sunPower);
   private seats: Seat[] = [];
   private readonly models = new Map<string, RacerModel>();
   private readonly fx = new Particles();
@@ -97,10 +98,11 @@ export class View {
   reducedMotion = false;
 
   constructor(canvas: HTMLCanvasElement, readonly track: Track) {
+    uniforms.uSun.value.copy(sunWay());
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.scene.fog = new THREE.Fog(HAZE.colour, HAZE.near, HAZE.far);
+    this.scene.fog = new THREE.Fog(look.haze, HAZE.near, HAZE.far);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
@@ -118,7 +120,7 @@ export class View {
     dome.add(this.sky.clone());
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.scene.environment = pmrem.fromScene(dome, 0, 1, 5000).texture;
-    this.scene.environmentIntensity = 0.9;
+    this.scene.environmentIntensity = look.fill;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.scene.add(this.world.group, this.fx.points);
@@ -314,7 +316,7 @@ export class View {
     // Snap the light to whole texels, so shadow edges don't crawl.
     const snap = 96 / 2048 * 8;
     this.sun.target.position.set(Math.round(root.x / snap) * snap, root.y, Math.round(root.z / snap) * snap);
-    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_WAY, 100);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(uniforms.uSun.value, 100);
     this.world.update(this.time, dt, this.camera.position, this.quality === 'high' ? 1 : 0.6);
     this.fx.update(dt);
     this.sky.position.copy(this.camera.position);

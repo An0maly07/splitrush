@@ -211,7 +211,7 @@ export class Race {
 
   private drop(k: Kart, s = k.spot.s) {
     const c = this.track.def.canyon, dist = k.dist;
-    const over = s > c.s && s < c.land + 8 ? c.land + 8 - s : 0;
+    const over = c && s > c.s && s < c.land + 8 ? c.land + 8 - s : 0;
     k.put(this.track, s + over, 0);
     k.dist = dist + over;
     k.lost = false;

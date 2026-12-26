@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VERGE } from '../sim/land';
 import { Rng, mod } from '../sim/math';
 import type { Track } from '../sim/track';
+import { look } from './looks';
 import { flower, mushroom, tuft } from './props';
 import { wobbly } from './surfaces';
 
@@ -57,7 +58,7 @@ export class Meadow {
   constructor(track: Track, group: THREE.Group) {
     const rng = new Rng(77);
     this.patches = [
-      new Patch(track, group, tuft(), 0.1, 0, 5200, 110, [0.7, 1.5], -1.3, rng),
+      new Patch(track, group, tuft(look.tuft), 0.1, 0, 5200, 110, [0.7, 1.5], -1.3, rng),
       ...['#D8403A', '#F6F2E8', '#8F6FC4'].map((c) => new Patch(track, group, flower(c), 0.05, 0.1, 170, 120, [1, 1.8], 0.1, rng)),
       ...([['#D3352B', '#FBF3E3'], ['#8E6BB8', '#F5EAF8']] as const).map(([a, b]) => new Patch(track, group, mushroom(a, b), 0.01, 0.22, 36, 190, [0.5, 1.4], 0.3, rng)),
     ];

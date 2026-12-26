@@ -1,6 +1,6 @@
 # Split Rush
 
-An original kart racer that runs in the browser. Pick a driver and race two laps of Spring Hollow against seven bots, or explore the whole island at your own pace. The lap is about 5.3 km, and you can leave the road anywhere: across fields, up mountains and over lakes.
+An original kart racer that runs in the browser. Pick a driver and one of six maps, then race seven bots or explore the whole island at your own pace. Spring Hollow is two laps of 5.3 km. The other five are three laps of about 2.5 km, roughly two minutes at 150 horsepower. You can leave the road anywhere: across fields, up mountains and over lakes.
 
 ## Play it on your computer
 
@@ -51,6 +51,8 @@ Good places to tweak:
 
 - **How driving feels, on the road and off it:** `TUNE` at the top of `src/sim/kart.ts`
 - **Track shape, ramps, bridges, bounce pads, boost pads and item boxes:** `SPRING_HOLLOW` at the bottom of `src/sim/track.ts`
+- **The other five maps:** `src/sim/maps.ts`, laid out the same way
+- **Colours, sky and light of each map:** `src/render/looks.ts`
 - **Mountains, lakes, sandy tracks, villages, windmills and jumps out in the fields:** the `land` part of the same block. `src/sim/land.ts` turns it into the ground karts drive on
 - **How much of a lap a cut across the fields may save:** `MAX_CUT` in `src/sim/track.ts`
 - **Speed at 50, 100, 150 and 200 horsepower:** `PACE` in `src/sim/kart.ts`

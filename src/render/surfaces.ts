@@ -7,7 +7,8 @@ import roadHeightsUrl from '../textures/road-heights.webp';
 import roadUrl from '../textures/road.webp';
 import surfacesUrl from '../textures/surfaces.webp';
 import { makeNoise } from './noise';
-import { SKY, SUN_WAY } from './sky';
+import { look } from './looks';
+import { skyCode, sunWay } from './sky';
 
 /** Colours from the Art Bible. */
 export const C = {
@@ -24,12 +25,12 @@ export const uniforms = {
   uEye: { value: new THREE.Vector3() },
   /** Scales every drawing distance: 1 on high quality, less on low. */
   uDetail: { value: 1 },
-  uSun: { value: SUN_WAY },
+  uSun: { value: sunWay() },
   uNoise: { value: null as THREE.Texture | null },
 };
 
 /** Haze that softens the far side of the island. */
-export const HAZE = { colour: '#B9D3E6', near: 160, far: 4200 };
+export const HAZE = { near: 160, far: 4200 };
 
 // ---- Surfaces ----
 
@@ -341,8 +342,8 @@ export function landMaterial() {
       Skin turf = laid(${k('grass')}, vAt.xz, 1.0);
       Skin far = laid(${k('grass')}, vAt.zx + 7.3, 0.23);
       turf.tint *= mix(vec3(1.0), far.tint, 0.6);
-      vec3 grassy = mix(${col('#527A30')}, ${col('#7F9E45')}, smoothstep(0.3, 0.7, wide.x * 0.6 + near.x * 0.4));
-      grassy = mix(grassy, ${col('#A3A058')}, smoothstep(0.58, 0.78, wide.z * 0.6 + near.y * 0.4) * 0.55);
+      vec3 grassy = mix(${col(look.turf[0])}, ${col(look.turf[1])}, smoothstep(0.3, 0.7, wide.x * 0.6 + near.x * 0.4));
+      grassy = mix(grassy, ${col(look.turf[2])}, smoothstep(0.58, 0.78, wide.z * 0.6 + near.y * 0.4) * 0.55);
       vec3 ground = grassy * turf.tint;
       rough = ROUGH[${k('grass')}];
       skin = turf;
@@ -353,14 +354,14 @@ export function landMaterial() {
       float sandy = max(smoothstep(0.35, -0.35, path), shore);
       Skin dust = laid(${k('dirt')}, vAt.xz, 1.0), beach = laid(${k('sand')}, vAt.xz, 1.0);
       float wetness = max(shore, smoothstep(2.5, 0.8, vLie.z));
-      vec3 path1 = mix(${col('#A98658')} * dust.tint, ${col('#D9C08E')} * beach.tint, wetness);
+      vec3 path1 = mix(${col(look.sand[0])} * dust.tint, ${col(look.sand[1])} * beach.tint, wetness);
       skin = blend(skin, blend(dust, beach, wetness), sandy);
       ground = mix(ground, path1, sandy);
 
       // Bare rock where it is too steep to grow anything.
       Skin stone = wrapped(${k('rock')}, vAt, up);
       float steep = smoothstep(0.74, 0.62, up.y + (turf.high - 0.5) * 0.16 + (near.x - 0.5) * 0.18);
-      vec3 rocky = mix(${col('#7D7368')}, ${col('#A5917A')}, smoothstep(0.35, 0.65, near.y * 0.5 + 0.25 + 0.25 * sin(vAt.y * 0.42 + wide.x * 9.0))) * stone.tint;
+      vec3 rocky = mix(${col(look.rock[0])}, ${col(look.rock[1])}, smoothstep(0.35, 0.65, near.y * 0.5 + 0.25 + 0.25 * sin(vAt.y * 0.42 + wide.x * 9.0))) * stone.tint;
       ground = mix(ground, rocky, steep);
       skin = blend(skin, stone, steep);
 
@@ -375,14 +376,14 @@ export function landMaterial() {
 }
 
 /** Water that mirrors the sky, with ripples, sun glitter and white water where it falls. */
-export function waterMaterial(flow: number, deep = '#0E4A5C', shallow = '#2E8C8F') {
-  const haze = new THREE.Color(HAZE.colour);
+export function waterMaterial(flow: number, [deep, shallow] = look.lake) {
+  const haze = new THREE.Color(look.haze);
   return new THREE.ShaderMaterial({
     uniforms: { uTime: uniforms.uTime, uNoise: uniforms.uNoise, uSun: uniforms.uSun, uDeep: { value: new THREE.Color(deep) }, uShallow: { value: new THREE.Color(shallow) } },
     side: THREE.DoubleSide,
     vertexShader: 'varying vec2 q; varying vec3 at; varying float far; void main(){ q = uv; vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; vec4 v = viewMatrix * w; far = -v.z; gl_Position = projectionMatrix * v; }',
     fragmentShader: `varying vec2 q; varying vec3 at; varying float far; uniform float uTime; uniform sampler2D uNoise; uniform vec3 uDeep, uShallow;
-      ${SKY}
+      ${skyCode()}
       vec2 ripples(vec2 p) {
         vec2 a = texture2D(uNoise, p / 31.0 + uTime * vec2(0.017, 0.011)).gb, b = texture2D(uNoise, p.yx / 11.0 - uTime * vec2(0.031, 0.018)).gb, c = texture2D(uNoise, p / 4.3 + uTime * vec2(-0.05, 0.043)).gb;
         return a * 0.9 + b.yx * 0.7 + c * 0.4 - 1.0;
