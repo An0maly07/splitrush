@@ -1,8 +1,9 @@
+import { LANE_HALF, type FunDef } from './fun';
 import { clamp, lerp, mod, smooth } from './math';
 import { Land, VERGE, type LandDef } from './land';
 import { Path, type Point3 } from './path';
 
-export type Surface = 'road' | 'grass' | 'trail' | 'water' | 'void';
+export type Surface = 'road' | 'lane' | 'grass' | 'trail' | 'water' | 'void';
 
 type Span = { from: number; to: number };
 
@@ -29,6 +30,7 @@ export interface TrackDef {
   /** Where people cheer, besides the start and the jumps. */
   crowds: number[];
   land: LandDef;
+  fun?: FunDef;
 }
 
 export const PAD_LEN = 8;
@@ -59,6 +61,10 @@ export interface Spot {
 export class Track {
   readonly main: Path;
   readonly land: Land;
+  /** Second routes that leave the road and join it again. */
+  readonly lanes: Path[];
+  /** Where along the lap each of them begins. */
+  readonly laneStarts: number[];
   readonly length: number;
   /** Lateral offset of the ideal racing line at each main sample. */
   readonly line: number[];
@@ -84,6 +90,8 @@ export class Track {
     };
     verge(def.bridges, 1.4);
     if (def.tunnel) verge([def.tunnel], 4);
+    this.lanes = (def.land.lanes ?? []).map((t) => new Path(t.map(([x, z]): Point3 => [x, 0, z]), false, 2, LANE_HALF, 0));
+    this.laneStarts = this.lanes.map((p) => this.main.project(p.samples[0].x, p.samples[0].z).s);
     const c = def.canyon;
     this.land = new Land(this.main, (i) => this.onBridge(i * this.main.step), def.land, c ? this.chasm(c) : null);
     this.line = this.racingLine();
@@ -183,7 +191,7 @@ export class Track {
     let ground = land.height(x, z);
     const rim = gap && wide < mp.hw + VERGE ? mp.y : land.read(land.rim, x, z);
     if (rim - ground > 8) return { ...spot, y: ground, deck: rim, surface: 'void' };
-    spot.surface = land.read(land.trail, x, z) < 0 ? 'trail' : 'grass';
+    spot.surface = land.read(land.lane, x, z) < 0 ? 'lane' : land.read(land.trail, x, z) < 0 ? 'trail' : 'grass';
     if (wall !== 'rail' && wide < mp.hw + VERGE) ground = lerp(mp.y + this.rampHeight(m.s, m.l), ground, smooth(mp.hw, mp.hw + VERGE, wide));
     const water = land.water(x, z, ground);
     if (water !== null) {

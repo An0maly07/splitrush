@@ -1,4 +1,5 @@
 import { Rng, clamp, lerp, smooth } from './math';
+import { LANE_HALF } from './fun';
 import { Path, type Point3 } from './path';
 
 export type SolidKind = 'spiral' | 'teal' | 'pink' | 'gold' | 'cap' | 'rock' | 'house' | 'hay' | 'mill' | 'beacon';
@@ -23,6 +24,10 @@ export interface LandDef {
   lakes: { x: number; z: number; rx: number; rz: number; level: number }[];
   /** Sandy tracks across the fields: faster than grass, slower than road. */
   trails: [x: number, z: number][][];
+  /** Boarded second routes, as quick as the road but narrower. */
+  lanes?: [x: number, z: number][][];
+  /** Stretches of road lined with houses. */
+  streets?: { from: number; to: number }[];
   villages: { x: number; z: number; n: number; r: number }[];
   mills: [x: number, z: number][];
   beacon: [x: number, z: number];
@@ -56,6 +61,8 @@ export class Land {
   readonly nearest: Int32Array;
   /** Metres to the edge of the nearest sandy track. Below zero is on it. */
   readonly trail: Float32Array;
+  /** The same for the boarded routes. */
+  readonly lane: Float32Array;
   readonly solids: Solid[] = [];
   /** Road samples that hang in the air. */
   private readonly decks: Path['samples'];
@@ -77,6 +84,7 @@ export class Land {
     this.gap = new Float32Array(size).fill(NONE);
     this.nearest = new Int32Array(size).fill(-1);
     this.trail = new Float32Array(size).fill(99);
+    this.lane = new Float32Array(size).fill(99);
 
     // Close to the road the land takes the height of the road.
     const sum = new Float32Array(size), sumW = new Float32Array(size);
@@ -96,6 +104,14 @@ export class Land {
     for (const t of def.trails) {
       const p = new Path(t.map(([x, z]): Point3 => [x, 0, z]), false, 3, 4.2, 0);
       for (const s of p.samples) this.around(s.x, s.z, 16, (c, d2) => { this.trail[c] = Math.min(this.trail[c], Math.sqrt(d2) - 4.6); });
+    }
+
+    for (const t of def.lanes ?? []) {
+      const p = new Path(t.map(([x, z]): Point3 => [x, 0, z]), false, 2, LANE_HALF, 0);
+      for (const s of p.samples) this.around(s.x, s.z, 20, (c, d2) => {
+        this.lane[c] = Math.min(this.lane[c], Math.sqrt(d2) - LANE_HALF);
+        this.trail[c] = Math.min(this.trail[c], this.lane[c]);
+      });
     }
 
     for (let j = 0; j <= this.nz; j++) {
@@ -120,7 +136,7 @@ export class Land {
         this.h[c] = Math.max(y, CLOUD_SEA - 16);
       }
     }
-    this.plant();
+    this.plant(road);
   }
 
   /** Depth of the canyon here, from 0 at the rim to 1 on the river bed. */
@@ -252,7 +268,7 @@ export class Land {
     return true;
   }
 
-  private plant() {
+  private plant(road: Path) {
     const rng = new Rng(41), { def } = this;
     this.add('beacon', ...def.beacon, 13, 30, rng, 0, 0);
     for (const [x, z] of def.mills) this.add('mill', x, z, 5.6, 2.4, rng);
@@ -263,6 +279,13 @@ export class Land {
         if (!this.free(x, z, size * 3 + 3, 0.35)) continue;
         this.add('house', x, z, size * 2.1, size, rng, undefined, Math.atan2(v.x - x, v.z - z));
         n++;
+      }
+    }
+    for (const v of def.streets ?? []) for (const side of [-1, 1]) {
+      for (let s = v.from + (side > 0 ? 7 : 0); s < v.to; s += 15) {
+        const p = road.at(s), size = rng.range(1.2, 1.9), l = (p.hw + 9 + size * 3) * side;
+        const x = p.x + p.rx * l, z = p.z + p.rz * l;
+        if (this.free(x, z, size * 2.1, 0.5)) this.add('house', x, z, size * 2.1, size, rng, undefined, Math.atan2(p.x - x, p.z - z));
       }
     }
     // Woods and open meadows take turns across the island.

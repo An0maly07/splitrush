@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { BLAST, JELLY } from '../sim/items';
 import { TUNE, type GameEvent, type Kart } from '../sim/kart';
 import { angDiff, clamp, damp, lerp } from '../sim/math';
+import { gust, makeThings } from '../sim/fun';
 import type { Race } from '../sim/race';
 import type { Track } from '../sim/track';
 import { Particles } from './particles';
@@ -10,6 +11,8 @@ import { buildRacer, type RacerModel, type RacerStyle } from './racers';
 import { look } from './looks';
 import { sunWay } from './sky';
 import { C, HAZE, SHELLS, Sculpt, canvasTexture, solid, varnished, uniforms } from './surfaces';
+import { Funfair } from './funfair';
+import { themeOf } from './themes';
 import { buildWorld, type World } from './world';
 
 const SPARK = [C.cream, C.teal, C.tangerine, C.lilac];
@@ -73,6 +76,7 @@ export class View {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(68, 1, 0.6, 5600);
   private readonly world: World;
+  private readonly fair: Funfair | null;
   private readonly sun = new THREE.DirectionalLight(look.sun, look.sunPower);
   private seats: Seat[] = [];
   private readonly models = new Map<string, RacerModel>();
@@ -113,7 +117,9 @@ export class View {
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.05;
     this.scene.add(this.sun, this.sun.target);
-    this.world = buildWorld(track);
+    const theme = themeOf(track.def.id);
+    this.fair = theme && new Funfair(this.scene, theme, makeThings(track));
+    this.world = buildWorld(track, theme);
     this.sky = this.world.group.getObjectByName('sky')!;
     // Everything mirrors the sky and is lit by it.
     const dome = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -239,6 +245,10 @@ export class View {
         this.fx.burst(k.x, k.y + 0.4, k.z, 16, [C.lemon, C.coral, C.cream], 9, 1, 0.6, { star: true, gravity: 10 });
         if (mine) { this.kick = 0.4; this.shake = Math.max(this.shake, 0.2); }
         break;
+      case 'smash':
+        this.fx.burst(k.x, k.y + 1.6, k.z, 34, CONFETTI, 13, 1.2, 0.9, { star: true, gravity: 12 });
+        if (mine) { this.kick = 0.6; this.shake = Math.max(this.shake, 0.3); }
+        break;
       case 'launch':
         s.squashV += 7;
         this.fx.burst(back.x, k.y + 0.4, back.z, 30, [C.cream, C.green, C.lemon], 11, 1.1, 0.7, { star: true });
@@ -308,6 +318,8 @@ export class View {
     uniforms.uTime.value = this.time;
     race.karts.forEach((k, i) => this.poseKart(this.seats[i], k, race, alpha, dt));
     this.poseItems(race, alpha);
+    this.fair?.pose(race, alpha, this.time);
+    this.wind(race, me, dt);
     const kart = race.karts[me];
     const root = this.seats[me].m.root.position;
     uniforms.uPlayer.value.copy(root);
@@ -321,6 +333,14 @@ export class View {
     this.fx.update(dt);
     this.sky.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Streaks across the road where it is gusting. */
+  private wind(race: Race, me: number, dt: number) {
+    const k = race.karts[me], blow = gust(race.track, k.spot.s, race.time);
+    if (Math.abs(blow) < 2 || dt <= 0) return;
+    const p = race.track.main.at(k.spot.s), far = 6 + Math.random() * 34, l = -Math.sign(blow) * (6 + Math.random() * 12);
+    this.fx.emit(k.x + Math.sin(k.dir) * far + p.rx * l, k.y + 0.6 + Math.random() * 5, k.z + Math.cos(k.dir) * far + p.rz * l, p.rx * blow * 4, 0, p.rz * blow * 4, C.cream, 0.5, 0.6, { gravity: 0, grow: 0.2 });
   }
 
   /** Smoothed frames per second. */
@@ -506,7 +526,7 @@ export class View {
         const [a, b] = at(side * 1.1, 0.6);
         this.fx.emit(a, y + 0.3, b, vx * 0.45 - fz * side * 5, 3 + Math.random() * 3.5, vz * 0.45 + fx * side * 5, Math.random() < 0.5 ? '#E9FBFF' : '#9BE3EA', 0.7, 0.55, { gravity: 13, grow: 0.5 });
       }
-    } else if (k.grounded && k.spot.surface !== 'road' && Math.abs(k.speed) > 6 && often(26)) {
+    } else if (k.grounded && k.spot.surface !== 'road' && k.spot.surface !== 'lane' && Math.abs(k.speed) > 6 && often(26)) {
       const [a, b] = at(Math.random() < 0.5 ? -1 : 1, 1);
       this.fx.emit(a, y + 0.2, b, 0, 2, 0, k.spot.surface === 'trail' ? '#F7D58C' : C.greenLight, 0.6, 0.5, { gravity: 5, grow: 0.6 });
     }

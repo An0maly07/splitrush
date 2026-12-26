@@ -47,7 +47,7 @@ const LOOKS: Record<string, Partial<Look>> = {
   // Low orange sun over paved squares.
   upside_downtown: {
     low: [1, 0.62, 0.36], mid: [0.62, 0.38, 0.52], high: [0.15, 0.15, 0.4], under: [0.28, 0.17, 0.16], cloud: [1, 0.78, 0.66],
-    sunWay: [60, 30, 26], sun: '#FFC184', sunPower: 3.8, haze: '#E9A880',
+    sunWay: [46, 52, 20], sun: '#FFC184', sunPower: 3.8, haze: '#E9A880',
     turf: ['#A8683F', '#C98A52', '#8A6A78'], rock: ['#4A4468', '#7C6A84'], sand: ['#B08A68', '#E0BC8C'],
     tuft: '#B98A3C', fir: '#8A7434', teal: '#5C6078', blossom: '#FF9F6A', leaves: ['#D98A2C', '#E8A23A', '#C8562E'],
     lake: ['#2B2D6E', '#B06A72'], sea: ['#242554', '#A05C6A'], map: [198, 132, 84],

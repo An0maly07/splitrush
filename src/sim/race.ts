@@ -2,6 +2,7 @@ import { Bot, inFront } from './bots';
 import { BLAST, ITEM_IDS, JELLY, SWIRL, rollItem, type Blast, type ItemBox, type ItemId, type Jelly, type Swirl } from './items';
 import { Kart, NO_INPUT, PACE, TUNE, type GameEvent, type Input, type Power } from './kart';
 import { Rng, clamp, damp, lerp, mod } from './math';
+import { gust, makeThings, type Thing } from './fun';
 import { MAX_CUT, type Track } from './track';
 
 export const DT = 1 / 60;
@@ -29,6 +30,7 @@ export class Race {
   jellies: Jelly[] = [];
   swirls: Swirl[] = [];
   blasts: Blast[] = [];
+  readonly things: Thing[];
   /** Below zero during the countdown. */
   time = -COUNTDOWN;
   events: GameEvent[] = [];
@@ -56,12 +58,18 @@ export class Race {
       this.karts.push(kart);
       if (kart.bot) this.bots.set(i, new Bot(this.rng, options.power, options.bots > 1 ? (i - people) / (options.bots - 1) : 0));
     }
+    this.things = makeThings(track);
     for (const s of track.def.boxRows) {
       const hw = track.main.at(s).hw;
       for (const f of [-0.78, -0.52, -0.26, 0, 0.26, 0.52, 0.78]) {
         const p = track.place(s, hw * f);
         this.boxes.push({ id: this.nextId++, x: p.x, y: p.y, z: p.z, s, l: hw * f, wait: 0 });
       }
+    }
+    // Item boxes halfway along the second routes.
+    for (const lane of track.lanes) for (const f of [-3.4, 0, 3.4]) {
+      const p = lane.at(lane.length * 0.48), x = p.x + p.rx * f, z = p.z + p.rz * f, at = track.locate(x, z, track.land.roadNear(x, z));
+      this.boxes.push({ id: this.nextId++, x, y: at.y, z, s: at.s, l: at.l, wait: 0 });
     }
     this.rank();
   }
@@ -75,6 +83,7 @@ export class Race {
   step(inputs: Map<number, Input>) {
     const before = this.time;
     this.time += DT;
+    for (const t of this.things) t.step(this.time + COUNTDOWN, DT);
     if (this.time < 0) {
       const n = Math.ceil(this.time);
       if (-n < this.lastCount - 1 && this.time > -3) {
@@ -89,6 +98,11 @@ export class Race {
     for (const k of this.karts) {
       const bot = this.bots.get(k.id);
       const input = bot ? bot.drive(DT, k, this) : inputs.get(k.id) ?? NO_INPUT;
+      if (k.grounded && k.spot.off < 5) {
+        const wind = gust(this.track, k.spot.s, this.time) * DT, p = this.track.main.at(k.spot.s);
+        k.x += p.rx * wind;
+        k.z += p.rz * wind;
+      }
       k.step(DT, input, this.track, this.emit);
       this.holdItem(k, input);
       this.slipstream(k);
@@ -98,6 +112,7 @@ export class Race {
     }
     this.collide();
     this.stepItems();
+    this.touchThings();
     this.progress();
   }
 
@@ -303,6 +318,31 @@ export class Race {
       if (victim) victim.item = null;
       k.item = got;
       this.emit({ type: 'steal', kart: k.id, other: victim ? victim.id : -1, item: got });
+    }
+  }
+
+  /** Moving obstacles, geysers and rings. */
+  private touchThings() {
+    for (const t of this.things) for (const k of this.karts) {
+      if (t.wait > 0) break;
+      const dx = k.x - t.x, dz = k.z - t.z, reach = t.reach;
+      if (dx * dx + dz * dz > reach * reach) continue;
+      if (t.kind === 'hoop') {
+        if (Math.abs(k.y + 0.8 - t.y) > reach || Math.abs(dx * Math.sin(t.turn) + dz * Math.cos(t.turn)) > 1.6) continue;
+        if (k.boost < TUNE.padBoost - 0.35) this.emit({ type: 'pad', kart: k.id });
+        k.giveBoost(TUNE.padBoost, 1);
+      } else if (t.kind === 'geyser') {
+        if (t.up < 0.5 || k.y - t.y > 1.5 || k.vy > 6) continue;
+        k.leap(17);
+        k.giveBoost(0.9, 0.9);
+        this.emit({ type: 'boing', kart: k.id });
+      } else if (t.hurts && Math.abs(k.y - t.y) < 2.6) {
+        // Small things go flying if you are boosting. Big ones never do.
+        if (k.boost > 0 && t.kind !== 'stomp' && k.spin <= 0) {
+          t.knockAway();
+          this.emit({ type: 'smash', kart: k.id });
+        } else this.hit(k, -1, 'swirl');
+      }
     }
   }
 

@@ -82,7 +82,7 @@ export interface Input {
 export const NO_INPUT: Input = { steer: 0, throttle: 0, brake: 0, drift: false, item: false, flip: false, look: false };
 
 export type GameEvent =
-  | { type: 'boing' | 'launch' | 'guard' | 'rescue' | 'skipped' | 'splash'; kart: number; power?: number }
+  | { type: 'smash' | 'boing' | 'launch' | 'guard' | 'rescue' | 'skipped' | 'splash'; kart: number; power?: number }
   | { type: 'hop' | 'land' | 'trick' | 'pad' | 'slip' | 'wall' | 'respawn' | 'startBoost' | 'startStall'; kart: number; power?: number }
   | { type: 'driftTier' | 'driftBoost'; kart: number; tier: number }
   | { type: 'bump'; kart: number; other: number }
@@ -328,7 +328,7 @@ export class Kart {
     }
     if (this.grounded) {
       const tight = steer * this.drift;
-      const onGrass = this.spot.surface === 'road' ? 1 : 0.5;
+      const onGrass = this.spot.surface === 'road' || this.spot.surface === 'lane' ? 1 : 0.5;
       // Faster karts are through a bend sooner, so they charge sooner too.
       this.charge += dt * this.pace * onGrass * (tight > -0.3 ? 1 : 0.6);
       const tier = TUNE.driftTiers.filter((t) => this.charge >= t).length;

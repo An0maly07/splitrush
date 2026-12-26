@@ -37,7 +37,7 @@ describe.each(MAPS.filter((m) => m !== SPRING_HOLLOW).map((m) => [m.name, m] as 
   });
 
   it('has a short cut that counts', () => {
-    const cut = def.land.trails[0], [ax, az] = cut[0], [bx, bz] = cut[cut.length - 1];
+    const cut = def.land.lanes![0], [ax, az] = cut[0], [bx, bz] = cut[cut.length - 1];
     const from = track.main.project(ax, az).s, to = track.main.project(bx, bz).s;
     const race = new Race(track, { seed: 1, bots: 0, power: 150 }), k = race.karts[0], log: string[] = [];
     while (race.time < 0) race.step(new Map());
@@ -66,13 +66,14 @@ describe.each(MAPS.filter((m) => m !== SPRING_HOLLOW).map((m) => [m.name, m] as 
     for (const power of POWERS) {
       const race = new Race(track, { seed: 7, bots: 8, power, players: 0 });
       let lost = 0;
+      const seen: Record<string, number> = {};
       const where: string[] = [];
       while (race.time < 260 && race.karts.some((k) => !k.finished)) {
         race.step(new Map());
-        for (const e of race.events.splice(0)) if (e.type === 'respawn' || e.type === 'rescue') { lost++; where.push(race.karts[e.kart].spot.s.toFixed(0)); }
+        for (const e of race.events.splice(0)) { seen[e.type] = (seen[e.type] ?? 0) + 1; if (e.type === 'respawn' || e.type === 'rescue') { lost++; where.push(race.karts[e.kart].spot.s.toFixed(0)); } }
       }
       const times = race.karts.map((k) => k.finished);
-      if (process.env.SHOW) console.log(def.id, track.length.toFixed(0), power, Math.min(...times).toFixed(1), Math.max(...times).toFixed(1), 'lost', where.join(' '));
+      if (process.env.SHOW) console.log(def.id, track.length.toFixed(0), power, Math.min(...times).toFixed(1), Math.max(...times).toFixed(1), 'lost', where.join(' '), 'hits', seen.hit, 'smash', seen.smash, 'boing', seen.boing, 'skip', seen.skipped);
       expect(times.every((t) => t > 0)).toBe(true);
       expect(lost).toBeLessThan(4);
       if (power === 150) {

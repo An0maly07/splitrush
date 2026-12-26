@@ -52,6 +52,9 @@ Good places to tweak:
 - **How driving feels, on the road and off it:** `TUNE` at the top of `src/sim/kart.ts`
 - **Track shape, ramps, bridges, bounce pads, boost pads and item boxes:** `SPRING_HOLLOW` at the bottom of `src/sim/track.ts`
 - **The other five maps:** `src/sim/maps.ts`, laid out the same way
+- **Moving obstacles, geysers, rings, wind and gates:** the `fun` part of each map, and `src/sim/fun.ts` for how they behave
+- **Second routes:** `lanes` in the `land` part of each map
+- **Shapes that belong to one map:** `src/render/themes.ts`
 - **Colours, sky and light of each map:** `src/render/looks.ts`
 - **Mountains, lakes, sandy tracks, villages, windmills and jumps out in the fields:** the `land` part of the same block. `src/sim/land.ts` turns it into the ground karts drive on
 - **How much of a lap a cut across the fields may save:** `MAX_CUT` in `src/sim/track.ts`

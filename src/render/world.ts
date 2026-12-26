@@ -6,6 +6,7 @@ import { look } from './looks';
 import { Meadow } from './meadow';
 import * as shape from './props';
 import { skyMaterial } from './sky';
+import type { Theme } from './themes';
 import { C, Sculpt, canvasTexture, ground, landMaterial, leafShadow, maps, solid, uniforms, waterMaterial, wobbly } from './surfaces';
 
 export interface World {
@@ -25,7 +26,7 @@ function bounds(track: Track) {
 const NEAR = 125;
 type V3 = [number, number, number];
 
-export function buildWorld(track: Track): World {
+export function buildWorld(track: Track, theme: Theme | null = null): World {
   const group = new THREE.Group();
   const rng = new Rng(20);
   const turf = landMaterial();
@@ -34,10 +35,11 @@ export function buildWorld(track: Track): World {
   bridges(track, group);
   tunnel(track, group);
   water(track, group);
-  const mills = plants(track, group);
+  const mills = plants(track, group, theme);
+  if (theme) extras(track, group, theme);
   roadside(track, group, rng);
   const meadow = new Meadow(track, group);
-  const boings = trampolines(track, group);
+  const boings = trampolines(track, group, theme);
   const balloons = arch(track, group);
   sky(track, group, rng);
   const culled = group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && !!o.userData.reach);
@@ -415,11 +417,11 @@ function water(track: Track, group: THREE.Group) {
 }
 
 /** Bouncy mushrooms sunk into the road and out in the fields. */
-function trampolines(track: Track, group: THREE.Group) {
+function trampolines(track: Track, group: THREE.Group, theme: Theme | null) {
   const cap = new Sculpt().use('cap').lathe(C.lemon, [[BOING_RADIUS, 0], [BOING_RADIUS + 0.1, 0.2], [2.1, 0.66], [1.1, 0.92], [0.02, 1.0]], {}, 30);
   cap.use('rubber').ring('#2A2B30', BOING_RADIUS, 0.24, [0, 0.14, 0], [Math.PI / 2, 0, 0], 1, 40).use('cap');
   for (let i = 0; i < 7; i++) cap.ball(C.coral, i ? 0.4 : 0.6, i ? [Math.cos(i * 1.047) * 1.6, 0.8, Math.sin(i * 1.047) * 1.6] : [0, 1, 0], [1, 0.3, 1], 12);
-  const geo = cap.build(), mat = solid();
+  const geo = theme?.bounce ?? cap.build(), mat = solid();
   return track.boings.map((p) => {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(p.x, p.y, p.z);
@@ -505,7 +507,7 @@ function scatter(group: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Mater
 }
 
 /** Trees, giant mushrooms, villages and landmarks. The same list the karts bump into. */
-function plants(track: Track, group: THREE.Group) {
+function plants(track: Track, group: THREE.Group, theme: Theme | null) {
   const pick = (kind: SolidKind, tint = -1): Spot[] => track.land.solids
     .filter((s: Solid) => s.kind === kind && (tint < 0 || s.tint === tint))
     .map((s) => ({ x: s.x, y: s.y - 0.15 * s.size, z: s.z, s: s.size, r: s.turn, lean: kind === 'house' ? 0.05 : Math.sin(s.turn * 3) * 0.07 }));
@@ -520,8 +522,15 @@ function plants(track: Track, group: THREE.Group) {
   forest('teal', (n) => shape.fir(look.teal, 41 + n), () => shape.farFir(look.teal), 0.0025, 0.02);
   forest('pink', (n) => shape.broadleaf(look.blossom, 'blossom', 51 + n), (n) => shape.broadleaf(look.blossom, 'blossom', 51 + n, 0), 0.003, 0.02);
   forest('gold', (n) => shape.broadleaf(look.leaves[n], 'spray', 61 + n), (n) => shape.broadleaf(look.leaves[n], 'spray', 61 + n, 0), 0.003, 0.02);
-  ([['#D3352B', '#FBF3E3'], ['#E0A326', '#FBF3E3'], ['#8E6BB8', '#F5EAF8']] as const).forEach(([a, b], i) => both(pick('cap', i), shape.mushroom(a, b), shape.mushroom(a, b, 0), 0.0005, 0.02));
-  ([['#EFE6D2', '#6B4A32', '#A34B3A'], ['#E3D3B4', '#54402F', '#4C6A7D'], ['#E8C98A', '#5E4430', '#7C4E68']] as const).forEach(([a, b, c], i) => both(pick('house', i), shape.tower(a, b, c), shape.farTower(a, b, c), 0.0004, 0, 260));
+  ([['#D3352B', '#FBF3E3'], ['#E0A326', '#FBF3E3'], ['#8E6BB8', '#F5EAF8']] as const).forEach(([a, b], i) => {
+    if (!theme?.caps) return both(pick('cap', i), shape.mushroom(a, b), shape.mushroom(a, b, 0), 0.0005, 0.02);
+    const glow = theme.glow ? solid({ vertexColors: true, emissive: theme.glow, emissiveIntensity: 0.22 }) : wobbly(0.0005, 0.02);
+    scatter(group, theme.caps[i], glow, pick('cap', i), 420);
+  });
+  ([['#EFE6D2', '#6B4A32', '#A34B3A'], ['#E3D3B4', '#54402F', '#4C6A7D'], ['#E8C98A', '#5E4430', '#7C4E68']] as const).forEach(([a, b, c], i) => {
+    if (theme?.houses) both(pick('house', i), ...theme.houses[i], 0.0004, 0, 160);
+    else both(pick('house', i), shape.tower(a, b, c), shape.farTower(a, b, c), 0.0004, 0, 260);
+  });
   scatter(group, shape.boulder(), solid(), pick('rock'), 500);
   scatter(group, shape.hay(), wobbly(0, 0.05), pick('hay'), 400);
 
@@ -534,7 +543,7 @@ function plants(track: Track, group: THREE.Group) {
     group.add(m);
     return m;
   };
-  for (const s of pick('beacon')) one(shape.beacon(), { ...s, y: s.y + 3 }, 1);
+  for (const s of pick('beacon')) one(theme?.landmark ?? shape.beacon(), { ...s, y: s.y + 3 }, 1);
   const body = shape.mill(), blades = shape.sails(), paint = solid();
   return pick('mill').map((s) => {
     const m = one(body, s, 1.35), sail = new THREE.Mesh(blades, paint);
@@ -543,6 +552,43 @@ function plants(track: Track, group: THREE.Group) {
     m.add(sail);
     return sail;
   });
+}
+
+/** Gates over the road, boarded second routes, and windsocks where it is gusty. */
+function extras(track: Track, group: THREE.Group, theme: Theme) {
+  const { main, def, land } = track;
+  if (theme.gate) {
+    const geo = theme.gate(def.halfWidth + 3.4), mat = solid(theme.glow ? { vertexColors: true, emissive: theme.glow, emissiveIntensity: 0.1 } : {});
+    scatter(group, geo, mat, (def.fun?.gates ?? []).map((s) => { const p = main.at(s); return { x: p.x, y: p.y - 0.3, z: p.z, s: 1, r: Math.atan2(p.tx, p.tz) }; }), 900);
+  }
+  const planks = ground({ color: '#C79A66' }, 'plank', 1), edge = ground({ map: maps.kerb }, 'paint', 0.8);
+  for (const lane of track.lanes) {
+    const across = (s: number, ls: number[], lift: number): P[] | null => {
+      const p = lane.at(s);
+      if (land.read(land.gap, p.x, p.z) < 0.6) return null;
+      return ls.map((l, i) => {
+        const x = p.x + p.rx * l, z = p.z + p.rz * l;
+        return { x, y: track.locate(x, z, land.roadNear(x, z)).y + lift, z, u: i / (ls.length - 1), v: s / 8 };
+      });
+    };
+    for (const [ls, lift, mat] of [[[-5.6, -3.7, -1.9, 0, 1.9, 3.7, 5.6], 0.16, planks], [[-6.2, -5.4], 0.2, edge], [[5.4, 6.2], 0.2, edge]] as [number[], number, THREE.Material][]) {
+      let part: P[][] = [];
+      const flush = () => {
+        if (part.length > 1) { const m = new THREE.Mesh(strip(part), mat); m.receiveShadow = true; group.add(m); }
+        part = [];
+      };
+      for (let s = 0; s <= lane.length; s += 1.5) { const row = across(s, ls, lift); if (row) part.push(row); else flush(); }
+      flush();
+    }
+  }
+  const socks: Spot[] = [];
+  for (const g of def.fun?.gusts ?? []) for (let s = g.from; s <= g.to; s += 36) for (const side of [-1, 1]) {
+    const p = main.at(s), w = (p.hw + 4) * side, x = p.x + p.rx * w, z = p.z + p.rz * w;
+    socks.push({ x, y: track.locate(x, z, Math.round(s / main.step)).y, z, s: 1, r: Math.atan2(p.tx, p.tz) });
+  }
+  if (!socks.length) return;
+  const sock = new Sculpt().use('metal').pill('#8C9096', 0.12, 6, [0, 3, 0]).use('knit').lathe((_x, y) => (Math.floor(y / 0.8) % 2 ? C.coral : C.cream), [[0.9, 0], [0.85, 0.79], [0.82, 0.81], [0.75, 1.59], [0.72, 1.61], [0.65, 2.39], [0.62, 2.41], [0.5, 3.2]], { p: [0, 6, 0], r: [0, 0, -1.4] }, 18).build();
+  scatter(group, sock, solid({ side: THREE.DoubleSide }), socks, 500);
 }
 
 /** Hedges, arrow boards on sharp bends, and the crowd. */
@@ -599,6 +645,7 @@ function roadside(track: Track, group: THREE.Group, rng: Rng) {
       const p = main.at(s), w = p.hw + rng.range(7.5, 11);
       if (track.walled(s) || track.isGap(s)) continue;
       const x = p.x + p.rx * w * side, z = p.z + p.rz * w * side;
+      if (track.land.read(track.land.lane, x, z) < 2) continue;
       crowd[i % 3].push({ x, y: track.locate(x, z, Math.round(s / main.step)).y - 0.05, z, s: rng.range(1.1, 1.8), r: Math.atan2(-p.rx * side, -p.rz * side) });
     }
   }
@@ -609,7 +656,7 @@ function roadside(track: Track, group: THREE.Group, rng: Rng) {
     for (let j = 0; j < 6; j++) {
       const a = x + rng.range(-11, 11), b = z + rng.range(-11, 11), { land } = track;
       const y = land.read(land.h, a, b);
-      if (land.read(land.gap, a, b) < 14 || land.read(land.rim, a, b) - y > 1 || land.water(a, b, y) !== null) continue;
+      if (land.read(land.gap, a, b) < 14 || land.read(land.lane, a, b) < 2 || land.read(land.rim, a, b) - y > 1 || land.water(a, b, y) !== null) continue;
       crowd[i % 3].push({ x: a, y: y - 0.05, z: b, s: rng.range(1.2, 2.3), r: turn + rng.range(-0.7, 0.7) });
     }
   }

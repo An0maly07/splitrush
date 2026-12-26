@@ -107,6 +107,7 @@ export class Sound {
     switch (e.type) {
       case 'hop': if (mine) this.play('hop', 0.45); break;
       case 'boing': this.play('spring', 0.8 * v, { pan }); this.play('rise', 0.4 * v, { pan }); break;
+      case 'smash': this.play('wall', 0.8 * v, { pan, rate: 1.2 }); this.play('pop', 0.8 * v, { pan, rate: 0.8 }); if (mine) say('happy'); break;
       case 'launch': this.play('whoosh', 0.8 * v, { pan }); this.play('rise', 0.55 * v, { pan, rate: 0.9 }); if (mine) say('happy'); break;
       case 'guard': if (mine) this.play('bubble', 0.5, { rate: 0.8 }); break;
       case 'rescue': this.play('rescue', 0.55 * v, { pan }); break;

@@ -298,8 +298,10 @@ class Game {
       'Tap the brake in a bend to tuck the nose in.',
       'Start holding the gas just as the countdown reaches 1.',
       'Tuck in behind a kart to catch its slipstream.',
+      'Hit a wandering or rolling obstacle while you are boosting and it goes flying. Big stompers never do.',
+      'Drive or fly through the big rings for a boost. Rings out in the fields mark a second way round.',
       'You can leave the road anywhere. Grass is slow, sandy tracks and lakes are quicker, and a boost ignores all of it.',
-      'Every map has a sandy short cut. Look for it on the inside of a long bend.',
+      'A coral ring on the road means something is about to land there, or burst.',
     ];
     $('tips').innerHTML = tips.map((t) => `<li>${t}</li>`).join('');
     $('itemList').innerHTML = ITEM_IDS.map((i) => `<li>${ITEM_ICONS[i]}<span>${ITEMS[i].name}: ${ITEMS[i].tip.toLowerCase()}</span></li>`).join('');
@@ -393,7 +395,7 @@ class Game {
     if (e.type === 'bump' && e.other === ME) this.controls.rumble(0.4, 90);
     if (e.kart !== ME) return;
     if (e.type === 'useItem') this.hints.used();
-    const buzz = { hit: 1, wall: 0.7, land: 0.4, boing: 0.6, launch: 0.8, driftBoost: 0.5, pad: 0.5, bump: 0.4 }[e.type as string];
+    const buzz = { hit: 1, smash: 0.7, wall: 0.7, land: 0.4, boing: 0.6, launch: 0.8, driftBoost: 0.5, pad: 0.5, bump: 0.4 }[e.type as string];
     if (buzz) this.controls.rumble(buzz, 60 + buzz * 160);
     if (e.type === 'lap') {
       const final = e.lap === this.race.laps;
@@ -403,6 +405,7 @@ class Game {
     } else if (e.type === 'startBoost') this.call('Perfect start!', 2);
     else if (e.type === 'startStall') this.call('Too many revs! The engine flooded.', 2.5);
     else if (e.type === 'hit') this.call(say('hit'));
+    else if (e.type === 'smash') this.call('Smash! Out of the way, a boosting kart is here to play!', 2.5);
     else if (e.type === 'skipped') this.call('You skipped a big bit! Back you fly, to give that stretch another try.', 4.5);
     else if (e.type === 'rescue') { if (this.callerT < 4) this.call('Up, up and out you go, mind the edge now, take it slow!'); }
     else if (e.type === 'launch' && this.callerT <= 0) this.call('Over the canyon, look at that, hold on tightly to your hat!');
@@ -478,7 +481,7 @@ class Game {
     const p = this.track.main.at(me.spot.s);
     const wrong = !this.roaming && me.spot.off < 4 && me.speed > 5 && Math.abs(angDiff(Math.atan2(p.tx, p.tz), me.dir)) > 2 && me.spin <= 0;
     // Far from the road in a race: offer the way back.
-    this.strayT = !this.roaming && !me.finished && me.spot.off > 45 && this.race.time > 0 ? this.strayT + dt : 0;
+    this.strayT = !this.roaming && !me.finished && me.spot.off > 45 && me.spot.surface !== 'lane' && this.race.time > 0 ? this.strayT + dt : 0;
     $('back').classList.toggle('on', this.strayT > 2.5);
     this.wrongT = wrong ? this.wrongT + dt : 0;
     $('wrong').classList.toggle('on', this.wrongT > 0.7);
